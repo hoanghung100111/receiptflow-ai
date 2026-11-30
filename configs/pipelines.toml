@@ -1,0 +1,50 @@
+# Externalized AI Extraction Pipelines (100% Cloud API execution)
+
+active_pipeline = "A_paddle_vl_llm"
+spatial_y_tolerance_ratio = 0.55
+default_currency = "VND"
+
+[paddle_ocr_vl]
+endpoint_url = "https://aistudio.baidu.com/llm/lmapi/v3/layout-parsing"
+model = "PaddleOCR-VL-1.6"
+timeout_seconds = 20.0
+max_retries = 2
+retry_base_delay_seconds = 0.5
+use_doc_orientation_classify = true
+use_doc_unwarping = true
+use_chart_recognition = false
+use_formula_recognition = false
+
+[unlimited_ocr]
+endpoint_url = "https://qianfan.baidubce.com/v2/chat/completions"
+model = "unlimited-ocr-2"
+timeout_seconds = 25.0
+max_output_tokens = 4096
+temperature = 0.0
+max_retries = 2
+retry_base_delay_seconds = 0.5
+
+[llm_extractor]
+endpoint_url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+model = "gemini-2.5-flash"
+timeout_seconds = 15.0
+max_output_tokens = 512
+temperature = 0.0
+max_retries = 2
+retry_base_delay_seconds = 0.5
+seed = 42
+cost_per_1k_input_tokens_usd = 0.00015
+cost_per_1k_output_tokens_usd = 0.00060
+
+[direct_vlm]
+endpoint_url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+model = "gemini-2.5-flash"
+timeout_seconds = 20.0
+max_output_tokens = 512
+temperature = 0.0
+max_pixels = 1290240
+max_retries = 2
+retry_base_delay_seconds = 0.5
+seed = 42
+cost_per_1k_input_tokens_usd = 0.00015
+cost_per_1k_output_tokens_usd = 0.00060

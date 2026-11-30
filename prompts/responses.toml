@@ -1,0 +1,3 @@
+default_change_request_template = "Ảnh biên lai hiện chưa đủ rõ hoặc thiếu thông tin tổng thanh toán/ngày giao dịch. Vui lòng chụp lại toàn bộ tờ biên lai rõ nét và tải lên bản bổ sung."
+manual_fallback_notice = "Hệ thống AI tạm thời không trích xuất được tự động sau số lần thử tối đa. Vui lòng đối chiếu ảnh gốc và nhập trực tiếp các trường."
+duplicate_warning_notice = "Tệp ảnh này có mã băm trùng khớp với một biên lai đã nộp trước đó. Vui lòng kiểm tra kỹ nguy cơ nộp trùng chứng từ."

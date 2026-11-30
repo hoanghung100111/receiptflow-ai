@@ -1,0 +1,89 @@
+[
+  {
+    "case_id": "sroie_golden_001",
+    "description": "ICDAR2019-SROIE Malaysian English receipt with 2-decimal MYR total (60.30)",
+    "spatial_ocr_lines": [
+      "[L01] INDAH GIFT & HOME DECO",
+      "[L02] 27, JALAN DEDAP 13, TAMAN JOHOR JAYA",
+      "[L03] DATE: 19/10/2018",
+      "[L04] TOTAL:                         RM 60.30",
+      "[L05] CASH:                          RM 70.00",
+      "[L06] CHANGE:                         RM 9.70"
+    ],
+    "predicted": {
+      "seller": "INDAH GIFT & HOME DECO",
+      "timestamp": "19/10/2018",
+      "total_cost_raw": "60.30"
+    },
+    "ground_truth": {
+      "seller": "indah gift & home deco",
+      "timestamp": "2018-10-19",
+      "total_cost": "60.30"
+    },
+    "simulated_latency_ms": 1850.0
+  },
+  {
+    "case_id": "sroie_golden_002",
+    "description": "ICDAR2019-SROIE receipt with 2-digit year date (12-01-19)",
+    "spatial_ocr_lines": [
+      "[L01] MR D.I.Y. (JOHOR) SDN BHD",
+      "[L02] LOT 1851-A & 1851-B, JALAN KPB 6",
+      "[L03] 12-01-19 14:22",
+      "[L04] TOTAL INCL GST                 33.90"
+    ],
+    "predicted": {
+      "seller": "MR D.I.Y. (JOHOR) SDN BHD",
+      "timestamp": "12-01-19",
+      "total_cost_raw": "33.90"
+    },
+    "ground_truth": {
+      "seller": "mr d.i.y. (johor) sdn bhd",
+      "timestamp": "2019-01-12",
+      "total_cost": "33.90"
+    },
+    "simulated_latency_ms": 2040.0
+  },
+  {
+    "case_id": "vn_golden_003",
+    "description": "Vietnamese retail receipt with thousand separator plus cash tendered",
+    "spatial_ocr_lines": [
+      "[L01] NHÀ SÁCH MINH AN",
+      "[L02] Cầu Giấy, Hà Nội",
+      "[L03] 15/11/2026 - 14:30",
+      "[L04] Cộng tiền hàng:          185.000đ",
+      "[L05] Tổng thanh toán:         185.000đ",
+      "[L06] Tiền khách đưa:          200.000đ"
+    ],
+    "predicted": {
+      "seller": "Nhà sách Minh An",
+      "timestamp": "2026-11-15T14:30:00",
+      "total_cost_raw": "185.000đ"
+    },
+    "ground_truth": {
+      "seller": "nhà sách minh an",
+      "timestamp": "2026-11-15T14:30:00",
+      "total_cost": "185000"
+    },
+    "simulated_latency_ms": 2150.0
+  },
+  {
+    "case_id": "unreadable_golden_004",
+    "description": "Unreadable smudged total_cost properly abstaining with null",
+    "spatial_ocr_lines": [
+      "[L01] QUÁN CƠM QUÊ",
+      "[L02] Ngày: 21/11/2026",
+      "[L03] Tổng cộng: [MỜ KHÔNG ĐỌC ĐƯỢC]"
+    ],
+    "predicted": {
+      "seller": "Quán Cơm Quê",
+      "timestamp": "21/11/2026",
+      "total_cost_raw": null
+    },
+    "ground_truth": {
+      "seller": "quán cơm quê",
+      "timestamp": "2026-11-21",
+      "total_cost": null
+    },
+    "simulated_latency_ms": 1920.0
+  }
+]

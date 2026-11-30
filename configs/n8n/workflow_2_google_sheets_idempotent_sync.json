@@ -1,0 +1,121 @@
+{
+  "name": "ReceiptFlow AI — Workflow 2: Idempotent Google Sheets Expense Sync",
+  "active": false,
+  "versionId": "1.0.0",
+  "nodes": [
+    {
+      "id": "wf2-webhook-in",
+      "name": "Receive Approved Case Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 320],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "receiptflow-sync",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "wf2-verify-hmac",
+      "name": "Verify Inbound HMAC Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [430, 320],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst sigHeader = ($input.first().json.headers || {})['x-receiptflow-signature'] || '';\nconst bodyObj = $input.first().json.body || $input.first().json;\nif (secret) {\n  const canonical = JSON.stringify(bodyObj, Object.keys(bodyObj).sort());\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(canonical, 'utf8').digest('hex');\n  if (sigHeader !== expected) {\n    throw new Error('Invalid X-ReceiptFlow-Signature HMAC digest');\n  }\n}\nreturn [{ json: bodyObj }];"
+      }
+    },
+    {
+      "id": "wf2-sheets-upsert",
+      "name": "Google Sheets Append or Update by expense_case_id",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [680, 320],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Expenses", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["expense_case_id"],
+          "value": {
+            "expense_case_id": "={{ $json.expense_case_id }}",
+            "case_code": "={{ $json.case_code }}",
+            "approved_version": "={{ $json.version_number }}",
+            "submitter_user_id": "={{ $json.submitter_user_id }}",
+            "purpose": "={{ $json.purpose }}",
+            "seller": "={{ $json.seller }}",
+            "seller_address": "={{ $json.seller_address }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "total_cost": "={{ $json.total_cost }}",
+            "currency": "={{ $json.currency }}",
+            "idempotency_key": "={{ $json.idempotency_key }}",
+            "decided_at": "={{ $json.decided_at }}"
+          }
+        }
+      }
+    },
+    {
+      "id": "wf2-sign-callback",
+      "name": "Build HMAC Signed Callback Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 320],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst src = $('Verify Inbound HMAC Signature').first().json;\nconst payload = {\n  expense_case_id: src.expense_case_id,\n  submission_version_id: src.submission_version_id,\n  idempotency_key: src.idempotency_key,\n  succeeded: true,\n  external_row_ref: 'Expenses!' + src.case_code,\n  n8n_execution_id: String($execution.id),\n  error_detail: null\n};\nconst bodyStr = JSON.stringify(payload);\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst sig = secret ? 'sha256=' + crypto.createHmac('sha256', secret).update(bodyStr, 'utf8').digest('hex') : '';\nreturn [{ json: { bodyStr, sig, executionId: String($execution.id) } }];"
+      }
+    },
+    {
+      "id": "wf2-post-callback",
+      "name": "POST /v1/webhooks/n8n/sync-callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1190, 320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.RECEIPTFLOW_API_BASE_URL || 'http://api:8000') + '/v1/webhooks/n8n/sync-callback' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ReceiptFlow-Signature", "value": "={{ $json.sig }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.bodyStr }}"
+      }
+    },
+    {
+      "id": "wf2-respond-ok",
+      "name": "Respond Sync Queued",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1430, 320],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"synced\", \"executionId\": \"{{ $execution.id }}\"}"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Approved Case Event": {
+      "main": [[{ "node": "Verify Inbound HMAC Signature", "type": "main", "index": 0 }]]
+    },
+    "Verify Inbound HMAC Signature": {
+      "main": [[{ "node": "Google Sheets Append or Update by expense_case_id", "type": "main", "index": 0 }]]
+    },
+    "Google Sheets Append or Update by expense_case_id": {
+      "main": [[{ "node": "Build HMAC Signed Callback Payload", "type": "main", "index": 0 }]]
+    },
+    "Build HMAC Signed Callback Payload": {
+      "main": [[{ "node": "POST /v1/webhooks/n8n/sync-callback", "type": "main", "index": 0 }]]
+    },
+    "POST /v1/webhooks/n8n/sync-callback": {
+      "main": [[{ "node": "Respond Sync Queued", "type": "main", "index": 0 }]]
+    }
+  }
+}

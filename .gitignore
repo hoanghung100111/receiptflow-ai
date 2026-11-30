@@ -1,0 +1,53 @@
+# ============================================================================
+# Python / uv / Test & Build Caches
+# ============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# ============================================================================
+# Secrets, Keys & Sensitive Credentials (NEVER commit to Git/GitHub)
+# ============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*service_account*.json
+*secret*.json
+*secret*.toml
+
+# ============================================================================
+# User-Provided Rulebooks & Agent Instructions (Local only — NEVER push)
+# ============================================================================
+AGENTS.md
+CLAUDE.md
+CLEAN_CODE_RULEBOOK.md
+SYSTEM_DESIGN_RULEBOOK.md
+*RULEBOOK*.md
+*CHECKLIST*.md
+
+# ============================================================================
+# Runtime Storage, Raw Datasets & Local Databases
+# ============================================================================
+/storage/
+/data/raw/
+/data/processed/
+/data/*.sqlite3
+/data/*.sqlite3-*
+/models/
+/logs/

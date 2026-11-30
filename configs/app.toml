@@ -1,0 +1,57 @@
+# Base application settings (overridden by configs/environments/<APP_ENV>.toml + env vars)
+
+[app]
+name = "ReceiptFlow AI"
+environment = "dev"
+service_role = "unified"
+log_level = "INFO"
+
+[server]
+host = "0.0.0.0"
+port = 8000
+cors_origins = ["http://localhost:3000", "http://localhost:8000"]
+max_upload_bytes = 10485760
+allowed_mime_types = ["image/jpeg", "image/png", "image/webp"]
+
+[security]
+auth_enabled = true
+rate_limit_enabled = true
+submit_rate_limit_per_minute = 30
+review_rate_limit_per_minute = 60
+rate_limit_window_seconds = 60
+require_n8n_hmac = true
+
+[database]
+backend = "sqlite"
+sqlite_path = "data/receiptflow_dev.sqlite3"
+connect_timeout_seconds = 5.0
+pool_min_size = 1
+pool_max_size = 10
+
+[storage]
+backend = "local"
+root_dir = "storage/receipts"
+max_image_side_px = 1600
+jpeg_quality = 88
+min_sharpness_score = 45.0
+
+[worker]
+poll_interval_seconds = 1.0
+job_lease_seconds = 60
+max_job_attempts = 3
+outbox_batch_size = 20
+outbox_lease_seconds = 45
+max_outbox_attempts = 5
+
+[automation]
+approved_sync_webhook_url = "http://localhost:5678/webhook/receiptflow-sync"
+change_request_webhook_url = "http://localhost:5678/webhook/receiptflow-request-changes"
+timeout_seconds = 10.0
+max_retries = 2
+
+[paths]
+web_dir = "web"
+prompts_dir = "prompts"
+sql_dir = "configs/sql"
+manifest_path = "data/manifests/sroie_manifest.jsonl"
+golden_eval_path = "data/manifests/golden_eval_cases.json"

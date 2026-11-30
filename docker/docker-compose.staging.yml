@@ -1,0 +1,77 @@
+name: receiptflow-staging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-receiptflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-receiptflow_staging}
+    volumes:
+      - pg_staging_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-receiptflow} -d $${POSTGRES_DB:-receiptflow_staging}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: staging
+      SERVICE_ROLE: api
+      DATABASE_URL: postgresql://${POSTGRES_USER:-receiptflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-receiptflow_staging}
+      API_AUTH_TOKENS_JSON: ${API_AUTH_TOKENS_JSON:?API_AUTH_TOKENS_JSON required}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:?N8N_WEBHOOK_SECRET required}
+      N8N_APPROVED_SYNC_WEBHOOK_URL: http://n8n:5678/webhook/receiptflow-sync
+      N8N_CHANGE_REQUEST_WEBHOOK_URL: http://n8n:5678/webhook/receiptflow-request-changes
+      PADDLE_OCR_VL_API_KEY: ${PADDLE_OCR_VL_API_KEY:-}
+      UNLIMITED_OCR_API_KEY: ${UNLIMITED_OCR_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      VLM_API_KEY: ${VLM_API_KEY:-}
+    ports:
+      - "8080:8000"
+    volumes:
+      - receipt_staging_storage:/app/storage/receipts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: staging
+      SERVICE_ROLE: worker
+      DATABASE_URL: postgresql://${POSTGRES_USER:-receiptflow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-receiptflow_staging}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET}
+      N8N_APPROVED_SYNC_WEBHOOK_URL: http://n8n:5678/webhook/receiptflow-sync
+      N8N_CHANGE_REQUEST_WEBHOOK_URL: http://n8n:5678/webhook/receiptflow-request-changes
+      PADDLE_OCR_VL_API_KEY: ${PADDLE_OCR_VL_API_KEY:-}
+      UNLIMITED_OCR_API_KEY: ${UNLIMITED_OCR_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      VLM_API_KEY: ${VLM_API_KEY:-}
+    volumes:
+      - receipt_staging_storage:/app/storage/receipts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "5679:5678"
+    volumes:
+      - n8n_staging_data:/home/node/.n8n
+
+volumes:
+  pg_staging_data:
+  receipt_staging_storage:
+  n8n_staging_data:
