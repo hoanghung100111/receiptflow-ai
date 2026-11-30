@@ -35,7 +35,9 @@ class HttpN8nWebhookAdapter:
             if event.event_type == OutboxEventType.CASE_APPROVED_FOR_SYNC
             else self._change_url
         )
-        body_bytes = json.dumps(event.payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        body_bytes = json.dumps(
+            event.payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
             "Idempotency-Key": event.idempotency_key,

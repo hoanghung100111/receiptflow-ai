@@ -206,3 +206,4 @@ def test_http_n8n_dispatcher_signs_hmac_and_sets_idempotency_header() -> None:
     assert captured_headers["idempotency-key"] == "sheets_sync:case-1:v1"
     expected_sig = "sha256=" + hmac.new(secret.encode(), captured_body, hashlib.sha256).hexdigest()
     assert captured_headers["x-receiptflow-signature"] == expected_sig
+    assert captured_body == b'{"expense_case_id":"case-1","total_cost":185000}'
