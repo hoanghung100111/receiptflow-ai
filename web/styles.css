@@ -1,0 +1,38 @@
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --border: #d8e0ea;
+  --text: #16202c;
+  --muted: #526173;
+  --primary: #0b5cab;
+  --warn: #b25000;
+  --ok: #137333;
+}
+* { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+.topbar {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;
+}
+.topbar h1 { margin: 0; font-size: 1.35rem; }
+.subtitle { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.9rem; }
+.toolbar { display: flex; align-items: center; gap: 0.75rem; }
+.grid { max-width: 1240px; margin: 1.5rem auto; padding: 0 1rem; display: grid; grid-template-columns: 1fr 1.3fr; gap: 1.25rem; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+.full-width { grid-column: 1 / -1; }
+label { display: block; margin-bottom: 0.85rem; font-weight: 600; font-size: 0.9rem; }
+input, textarea, select { width: 100%; margin-top: 0.35rem; padding: 0.55rem; border: 1px solid var(--border); border-radius: 6px; }
+.toolbar select { width: auto; margin-top: 0; }
+.btn { padding: 0.55rem 1rem; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; font-weight: 600; }
+.btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn.warn { background: var(--warn); color: #fff; border-color: var(--warn); }
+.row-between { display: flex; justify-content: space-between; align-items: center; }
+.case-list { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; max-height: 340px; overflow-y: auto; }
+.case-item { padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; }
+.case-item:hover { border-color: var(--primary); }
+.badge { padding: 0.25rem 0.6rem; border-radius: 999px; font-size: 0.8rem; background: #e8f0fe; color: var(--primary); font-weight: 600; }
+.detail-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 1.5rem; margin-top: 1rem; }
+.receipt-preview { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+pre.ocr-box { background: #101824; color: #e6edf3; padding: 0.85rem; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; }
+.flag { display: inline-block; margin: 0.15rem; padding: 0.2rem 0.5rem; border-radius: 4px; background: #fff3cd; color: #7a4f01; font-size: 0.78rem; }
+@media (max-width: 860px) { .grid, .detail-grid { grid-template-columns: 1fr; } }

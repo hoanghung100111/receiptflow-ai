@@ -1,0 +1,26 @@
+# Production environment overrides (strict security, PostgreSQL pool, strict rate limits)
+
+[app]
+environment = "production"
+log_level = "INFO"
+
+[server]
+cors_origins = ["https://receiptflow.example.com"]
+
+[security]
+auth_enabled = true
+rate_limit_enabled = true
+submit_rate_limit_per_minute = 20
+review_rate_limit_per_minute = 50
+require_n8n_hmac = true
+
+[database]
+backend = "postgres"
+pool_min_size = 4
+pool_max_size = 20
+
+[worker]
+poll_interval_seconds = 0.75
+job_lease_seconds = 90
+max_job_attempts = 3
+max_outbox_attempts = 5

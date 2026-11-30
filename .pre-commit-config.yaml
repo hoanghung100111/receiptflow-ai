@@ -1,0 +1,39 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+
+  - repo: local
+    hooks:
+      - id: block-sensitive-and-rulebook-files
+        name: Block sensitive secrets and local rulebook markdown files
+        entry: "(^|/)(AGENTS\\.md|CLAUDE\\.md|CLEAN_CODE_RULEBOOK\\.md|SYSTEM_DESIGN_RULEBOOK\\.md|\\.env(\\.local|\\.dev|\\.staging|\\.production)?)$"
+        language: fail
+        files: "(^|/)(AGENTS\\.md|CLAUDE\\.md|CLEAN_CODE_RULEBOOK\\.md|SYSTEM_DESIGN_RULEBOOK\\.md|\\.env(\\.local|\\.dev|\\.staging|\\.production)?)$"
+
+      - id: ruff-lint
+        name: Ruff Linter
+        entry: uv run --no-sync ruff check .
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: ruff-format
+        name: Ruff Formatter Check
+        entry: uv run --no-sync ruff format --check .
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      - id: mypy-strict
+        name: Mypy Strict Type Check
+        entry: uv run --no-sync mypy src
+        language: system
+        types: [python]
+        pass_filenames: false

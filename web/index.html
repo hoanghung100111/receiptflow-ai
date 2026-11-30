@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReceiptFlow AI — Trích xuất Biên lai & Duyệt Chi tiêu</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>ReceiptFlow AI</h1>
+      <p class="subtitle">Hệ thống trích xuất biên lai tiếng Việt & điều phối chi tiêu (Hexagonal MVP)</p>
+    </div>
+    <div class="toolbar">
+      <label for="tokenSelect">Vai trò phiên:</label>
+      <select id="tokenSelect">
+        <option value="dev-submitter-token">SUBMITTER (Người nộp)</option>
+        <option value="dev-reviewer-token">REVIEWER (Người duyệt)</option>
+      </select>
+      <span id="opsBadge" class="badge">SLO: Đang kiểm tra...</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>1. Nộp ảnh biên lai</h2>
+      <form id="submitForm">
+        <label>Mục đích chi tiêu *
+          <input type="text" id="purposeInput" required placeholder="VD: Mua vật tư cho nhóm" />
+        </label>
+        <label>Mô tả chi tiết
+          <textarea id="descInput" rows="2" placeholder="VD: Giấy và bút phục vụ cuộc họp"></textarea>
+        </label>
+        <label>Ảnh biên lai (JPEG/PNG/WEBP) *
+          <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" required />
+        </label>
+        <button type="submit" class="btn primary">Tải lên & Xử lý AI</button>
+      </form>
+      <p id="submitStatus" class="status-note"></p>
+    </section>
+
+    <section class="card">
+      <div class="row-between">
+        <h2>2. Danh sách hồ sơ (ExpenseCase)</h2>
+        <button id="refreshBtn" type="button" class="btn">Làm mới</button>
+      </div>
+      <div id="caseList" class="case-list"></div>
+    </section>
+
+    <section class="card full-width" id="detailPanel" hidden>
+      <h2>3. Chi tiết đối chiếu & Quyết định duyệt</h2>
+      <div id="detailContent" class="detail-grid"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

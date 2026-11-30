@@ -1,0 +1,17 @@
+# Development environment overrides (zero-Docker local dev friendly)
+
+[app]
+environment = "dev"
+log_level = "DEBUG"
+
+[security]
+auth_enabled = true
+rate_limit_enabled = false
+require_n8n_hmac = false
+
+[database]
+backend = "sqlite"
+sqlite_path = "data/receiptflow_dev.sqlite3"
+
+[worker]
+poll_interval_seconds = 0.5

@@ -1,0 +1,61 @@
+# Externalized Vietnamese receipt normalization & arithmetic verification rules
+
+currency_aliases = { "rm" = "MYR", "myr" = "MYR", "đ" = "VND", "d" = "VND", "vnd" = "VND", "vnđ" = "VND", "đồng" = "VND", "usd" = "USD", "$" = "USD" }
+shorthand_thousand_suffixes = ["k", "nghin", "nghìn", "ngan", "ngàn"]
+
+total_line_keywords = [
+  "tổng thanh toán",
+  "tong thanh toan",
+  "tổng cộng",
+  "tong cong",
+  "thành tiền",
+  "thanh tien",
+  "phải trả",
+  "phai tra",
+  "khách phải trả",
+  "total",
+  "grand total",
+]
+
+subtotal_keywords = [
+  "cộng tiền hàng",
+  "cong tien hang",
+  "tạm tính",
+  "tam tinh",
+  "subtotal",
+]
+
+discount_keywords = [
+  "chiết khấu",
+  "chiet khau",
+  "giảm giá",
+  "giam gia",
+  "khuyến mãi",
+  "discount",
+]
+
+tax_keywords = [
+  "vat",
+  "thuế gtgt",
+  "thue gtgt",
+  "tax",
+]
+
+non_total_cash_keywords = [
+  "tiền khách đưa",
+  "tien khach dua",
+  "khách đưa",
+  "tiền mặt",
+  "tiền thừa",
+  "tien thua",
+  "trả lại",
+  "change",
+]
+
+seller_prefix_stopwords = [
+  "cửa hàng",
+  "nhà hàng",
+  "siêu thị",
+  "công ty tnhh",
+  "cty tnhh",
+]

@@ -1,0 +1,24 @@
+# Staging environment overrides (pre-production verification against PostgreSQL + n8n)
+
+[app]
+environment = "staging"
+log_level = "INFO"
+
+[server]
+cors_origins = ["https://staging.receiptflow.example.com"]
+
+[security]
+auth_enabled = true
+rate_limit_enabled = true
+submit_rate_limit_per_minute = 30
+review_rate_limit_per_minute = 60
+require_n8n_hmac = true
+
+[database]
+backend = "postgres"
+pool_min_size = 2
+pool_max_size = 10
+
+[worker]
+poll_interval_seconds = 1.0
+max_job_attempts = 3

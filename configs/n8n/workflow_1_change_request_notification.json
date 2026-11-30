@@ -1,0 +1,82 @@
+{
+  "name": "ReceiptFlow AI — Workflow 1: Change Request Notification",
+  "active": false,
+  "versionId": "1.0.0",
+  "nodes": [
+    {
+      "id": "wf1-webhook-in",
+      "name": "Receive Change Request Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "receiptflow-request-changes",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "wf1-verify-hmac",
+      "name": "Verify HMAC-SHA256 Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst sigHeader = ($input.first().json.headers || {})['x-receiptflow-signature'] || '';\nconst bodyObj = $input.first().json.body || $input.first().json;\nif (secret) {\n  const canonical = JSON.stringify(bodyObj, Object.keys(bodyObj).sort());\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(canonical, 'utf8').digest('hex');\n  if (sigHeader !== expected) {\n    throw new Error('Invalid X-ReceiptFlow-Signature HMAC digest');\n  }\n}\nreturn [{ json: bodyObj }];"
+      }
+    },
+    {
+      "id": "wf1-format-notification",
+      "name": "Format Submitter Notification",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 300],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "subject",
+              "value": "=[ReceiptFlow] Yêu cầu bổ sung ảnh biên lai {{ $json.case_code }} (v{{ $json.version_number }})",
+              "type": "string"
+            },
+            {
+              "name": "message_body",
+              "value": "=Chào {{ $json.submitter_user_id }}, hồ sơ {{ $json.case_code }} ({{ $json.purpose }}) cần bổ sung ảnh biên lai mới. Ghi chú từ người duyệt: {{ $json.change_request_message }}",
+              "type": "string"
+            },
+            {
+              "name": "idempotency_key",
+              "value": "={{ $json.idempotency_key }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "wf1-respond-ok",
+      "name": "Respond Execution ID",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"notified\", \"executionId\": \"{{ $execution.id }}\", \"idempotency_key\": \"{{ $json.idempotency_key }}\"}"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Change Request Event": {
+      "main": [[{ "node": "Verify HMAC-SHA256 Signature", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC-SHA256 Signature": {
+      "main": [[{ "node": "Format Submitter Notification", "type": "main", "index": 0 }]]
+    },
+    "Format Submitter Notification": {
+      "main": [[{ "node": "Respond Execution ID", "type": "main", "index": 0 }]]
+    }
+  }
+}
