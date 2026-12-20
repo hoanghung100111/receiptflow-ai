@@ -242,6 +242,16 @@ class AsyncInMemoryQueueMixin:
         """Return outbox events associated with an ExpenseCase."""
         return [e for e in self.outbox.values() if e.expense_case_id == expense_case_id]
 
+    async def list_recent_jobs(self, *, limit: int = 50) -> tuple[Job, ...]:
+        """Return most recent extraction jobs ordered newest first."""
+        items = sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)
+        return tuple(items[:limit])
+
+    async def list_recent_outbox_events(self, *, limit: int = 50) -> tuple[OutboxEvent, ...]:
+        """Return most recent outbox events ordered newest first."""
+        items = sorted(self.outbox.values(), key=lambda e: e.created_at, reverse=True)
+        return tuple(items[:limit])
+
     async def wait_for_job_signal(self, timeout_seconds: float) -> None:
         """Await in-memory asyncio job event signal or timeout."""
         try:

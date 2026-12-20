@@ -194,6 +194,17 @@ class AsyncPostgresJobQueueMixin:
             updated_at=now_iso,
         )
 
+    async def list_recent_jobs(self, *, limit: int = 50) -> tuple[Job, ...]:
+        """Return most recent extraction jobs ordered newest first."""
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            rows = await (
+                await cur.execute(
+                    "SELECT * FROM job ORDER BY created_at DESC LIMIT %s",
+                    (limit,),
+                )
+            ).fetchall()
+            return tuple(map_pg_job(r) for r in rows)
+
     async def wait_for_job_signal(self, timeout_seconds: float) -> None:
         """Await PostgreSQL LISTEN notification on receiptflow_jobs channel."""
         await self._listen_channel_once("receiptflow_jobs", timeout_seconds)

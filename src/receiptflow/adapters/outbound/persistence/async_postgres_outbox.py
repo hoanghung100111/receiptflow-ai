@@ -158,6 +158,17 @@ class AsyncPostgresOutboxMixin:
             ).fetchall()
             return [map_pg_outbox(r) for r in rows]
 
+    async def list_recent_outbox_events(self, *, limit: int = 50) -> tuple[OutboxEvent, ...]:
+        """Return most recent outbox events ordered newest first."""
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            rows = await (
+                await cur.execute(
+                    "SELECT * FROM outbox_event ORDER BY created_at DESC LIMIT %s",
+                    (limit,),
+                )
+            ).fetchall()
+            return tuple(map_pg_outbox(r) for r in rows)
+
     async def wait_for_outbox_signal(self, timeout_seconds: float) -> None:
         """Await PostgreSQL LISTEN notification on receiptflow_outbox channel."""
         await self._listen_channel_once("receiptflow_outbox", timeout_seconds)

@@ -1,8 +1,6 @@
 """Composition root wiring Hexagonal v2.0 async adapters, workers, OTel, FastAPI."""
 
 import asyncio
-import logging
-import sys
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
@@ -14,9 +12,12 @@ from receiptflow.adapter_factories import (
     build_lexicon,
     build_persistence,
     build_pipeline_adapter,
+    build_platform_meta,
     build_s3_presigner,
     build_sync_sink,
+    configure_logging,
 )
+from receiptflow.adapters.inbound.http.admin_router import build_admin_router
 from receiptflow.adapters.inbound.http.app_factory import create_http_app
 from receiptflow.adapters.inbound.http.cases_router import build_cases_router
 from receiptflow.adapters.inbound.http.ops_router import build_ops_router
@@ -65,16 +66,6 @@ __all__ = [
     "build_pipeline_adapter",
     "configure_logging",
 ]
-
-
-def configure_logging(level: str = "INFO") -> None:
-    """Configure structured root logging once per process."""
-    logging.basicConfig(
-        level=getattr(logging, level.upper(), logging.INFO),
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-        stream=sys.stdout,
-        force=True,
-    )
 
 
 class SyncWorkerBridge:
@@ -268,6 +259,16 @@ def build_application_container(
             telemetry_adapter=otel_telemetry,
             slo_policy=slo_policy,
             readiness_check=persistence.ping_ready,
+        ),
+        build_admin_router(
+            authenticator=authenticator,
+            repo=persistence,
+            job_queue=persistence,
+            outbox_repo=persistence,
+            telemetry_adapter=otel_telemetry,
+            slo_policy=slo_policy,
+            platform_meta=build_platform_meta(settings, effective_role, pipeline.pipeline_code),
+            drain_workers=worker_bridge.run_once_async,
         ),
     )
 
