@@ -94,3 +94,10 @@ def test_three_portal_rbac_analytics_and_admin_control_plane(tmp_path: Path) -> 
         assert overview.json()["queues"]["outbox"]["DISPATCHED"] == 1
         assert len(client.get("/v1/admin/jobs", headers=adm_h).json()["items"]) == 1
         assert len(client.get("/v1/admin/outbox", headers=adm_h).json()["items"]) == 1
+
+        root_html = client.get("/")
+        assert root_html.status_code == 200
+        assert "html" in root_html.headers.get("content-type", "")
+        if (Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html").is_file():
+            assert client.get("/finance").status_code == 200
+            assert client.get("/admin").status_code == 200

@@ -27,3 +27,6 @@ SYSTEM_DESIGN_RULEBOOK.md
 /data/*.sqlite3
 docs/
 tests/
+
+frontend/node_modules/
+frontend/dist/

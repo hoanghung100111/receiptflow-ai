@@ -68,13 +68,40 @@ def create_http_app(
         app.include_router(router)
 
     if web_dir is not None and web_dir.is_dir():
-        index_path = web_dir / "index.html"
-        if index_path.is_file():
+        spa_dir = web_dir.parent / "frontend" / "dist"
+        if (spa_dir / "index.html").is_file():
+            spa_index = spa_dir / "index.html"
+            if (spa_dir / "assets").is_dir():
+                app.mount(
+                    "/assets",
+                    StaticFiles(directory=str(spa_dir / "assets")),
+                    name="spa-assets",
+                )
+            if (spa_dir / "images").is_dir():
+                app.mount(
+                    "/images",
+                    StaticFiles(directory=str(spa_dir / "images")),
+                    name="spa-images",
+                )
 
             @app.get("/", include_in_schema=False)
-            def serve_index() -> FileResponse:
-                return FileResponse(index_path)
+            def serve_spa_root() -> FileResponse:
+                return FileResponse(spa_index)
 
-        app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
+            @app.get("/{full_path:path}", include_in_schema=False)
+            def serve_spa_fallback(full_path: str) -> FileResponse:
+                candidate = (spa_dir / full_path).resolve()
+                if str(candidate).startswith(str(spa_dir.resolve())) and candidate.is_file():
+                    return FileResponse(candidate)
+                return FileResponse(spa_index)
+        else:
+            index_path = web_dir / "index.html"
+            if index_path.is_file():
+
+                @app.get("/", include_in_schema=False)
+                def serve_index() -> FileResponse:
+                    return FileResponse(index_path)
+
+            app.mount("/static", StaticFiles(directory=str(web_dir)), name="static")
 
     return app
