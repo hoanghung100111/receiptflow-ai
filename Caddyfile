@@ -21,9 +21,17 @@
     @internal_metrics path /metrics /ops/diagnostics
     respond @internal_metrics 403
 
+    # Multi-replica L7 Load Balancing with active readiness probing & automatic failover
     reverse_proxy api:8000 {
-        health_uri /health/live
-        health_interval 15s
+        lb_policy least_conn
+        lb_try_duration 3s
+        lb_try_interval 250ms
+        lb_retries 2
+        fail_duration 30s
+        max_fails 3
+        health_uri /health/ready
+        health_interval 10s
         health_timeout 3s
+        header_up X-Forwarded-Proto {scheme}
     }
 }

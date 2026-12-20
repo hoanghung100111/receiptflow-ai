@@ -71,6 +71,7 @@ class AsyncPostgresPersistenceAdapter(
         dsn: str,
         migrations_dir: Path,
         *,
+        read_dsn: str | None = None,
         direct_dsn: str | None = None,
         min_size: int = 1,
         max_size: int = 10,
@@ -90,17 +91,34 @@ class AsyncPostgresPersistenceAdapter(
             kwargs=conn_kwargs,
             open=False,
         )
+        self._has_separate_read_pool = bool(read_dsn and read_dsn != dsn)
+        self._read_pool: AsyncConnectionPool[Any] = (
+            AsyncConnectionPool(
+                conninfo=read_dsn,
+                min_size=min_size,
+                max_size=max_size,
+                timeout=timeout_seconds,
+                kwargs=conn_kwargs,
+                open=False,
+            )
+            if self._has_separate_read_pool and read_dsn is not None
+            else self._pool
+        )
 
     async def initialize(self) -> None:
-        """Open async pool running advisory-locked SQL migrations via direct session DSN."""
+        """Open primary/read pools running advisory-locked migrations via direct session DSN."""
         await self._pool.open(wait=True)
+        if self._has_separate_read_pool:
+            await self._read_pool.open(wait=True)
         async with await AsyncConnection.connect(
             self._direct_dsn, row_factory=dict_row
         ) as mig_conn:
             await apply_postgres_migrations(mig_conn, self._migrations_dir)
 
     async def close(self) -> None:
-        """Close underlying async connection pool gracefully."""
+        """Close underlying async connection pools gracefully."""
+        if self._has_separate_read_pool:
+            await self._read_pool.close()
         await self._pool.close()
 
     async def ping_ready(self) -> bool:
@@ -113,55 +131,46 @@ class AsyncPostgresPersistenceAdapter(
             return False
 
     async def get_case_snapshot(self, expense_case_id: str) -> CaseAggregateSnapshot | None:
-        """Load complete ExpenseCase aggregate projection."""
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            case_row = await (
-                await cur.execute(
-                    "SELECT * FROM expense_case WHERE expense_case_id = %s",
-                    (expense_case_id,),
-                )
-            ).fetchone()
+        """Load complete ExpenseCase aggregate using psycopg pipelining to minimize round-trips."""
+        async with self._pool.connection() as conn, conn.pipeline():
+            c_case = await conn.execute(
+                "SELECT * FROM expense_case WHERE expense_case_id = %s",
+                (expense_case_id,),
+            )
+            c_vers = await conn.execute(
+                "SELECT * FROM submission_version WHERE expense_case_id = %s "
+                "ORDER BY version_number ASC",
+                (expense_case_id,),
+            )
+            c_sync = await conn.execute(
+                "SELECT * FROM sync_record WHERE expense_case_id = %s ORDER BY synced_at ASC",
+                (expense_case_id,),
+            )
+            case_row = await c_case.fetchone()
             if case_row is None:
                 return None
-            ver_rows = await (
-                await cur.execute(
-                    "SELECT * FROM submission_version WHERE expense_case_id = %s "
-                    "ORDER BY version_number ASC",
-                    (expense_case_id,),
-                )
-            ).fetchall()
-            versions = tuple(map_pg_version(r) for r in ver_rows)
-            ver_ids = [v.submission_version_id for v in versions]
+            versions = tuple(map_pg_version(r) for r in await c_vers.fetchall())
+            sync_rows = await c_sync.fetchall()
 
             runs: dict[str, ExtractionRun] = {}
             decisions: dict[str, ReviewDecision] = {}
+            ver_ids = [v.submission_version_id for v in versions]
             if ver_ids:
-                run_rows = await (
-                    await cur.execute(
-                        "SELECT * FROM extraction_run WHERE submission_version_id = ANY(%s)",
-                        (ver_ids,),
-                    )
-                ).fetchall()
-                for r in run_rows:
+                c_runs = await conn.execute(
+                    "SELECT * FROM extraction_run WHERE submission_version_id = ANY(%s)",
+                    (ver_ids,),
+                )
+                c_decs = await conn.execute(
+                    "SELECT * FROM review_decision WHERE submission_version_id = ANY(%s)",
+                    (ver_ids,),
+                )
+                for r in await c_runs.fetchall():
                     mr = map_pg_extraction_run(r)
                     runs[mr.submission_version_id] = mr
-
-                dec_rows = await (
-                    await cur.execute(
-                        "SELECT * FROM review_decision WHERE submission_version_id = ANY(%s)",
-                        (ver_ids,),
-                    )
-                ).fetchall()
-                for d in dec_rows:
+                for d in await c_decs.fetchall():
                     md = map_pg_decision(d)
                     decisions[md.submission_version_id] = md
 
-            sync_rows = await (
-                await cur.execute(
-                    "SELECT * FROM sync_record WHERE expense_case_id = %s ORDER BY synced_at ASC",
-                    (expense_case_id,),
-                )
-            ).fetchall()
             return CaseAggregateSnapshot(
                 case=map_pg_case(case_row),
                 versions=versions,

@@ -7,14 +7,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_debezium_postgres_cdc_connector_uses_canonical_tables_and_outbox_router() -> None:
+def test_debezium_postgres_cdc_connector_enforces_zero_overlap_with_operational_outbox() -> None:
     connector_path = ROOT / "de" / "debezium" / "receiptflow-postgres-connector.json"
     data = json.loads(connector_path.read_text(encoding="utf-8"))
     cfg = data["config"]
 
     assert cfg["plugin.name"] == "pgoutput"
-    assert cfg["transforms.outbox.type"] == "io.debezium.transforms.outbox.EventRouter"
-    for table in ("expense_case", "review_decision", "extraction_run", "outbox_event"):
+    assert "public.outbox_event" not in cfg["table.include.list"]
+    for table in (
+        "expense_case",
+        "review_decision",
+        "extraction_run",
+        "sync_record",
+        "ledger_journal",
+        "ledger_entry",
+    ):
         assert f"public.{table}" in cfg["table.include.list"]
 
 
@@ -23,6 +30,7 @@ def test_airflow_dags_and_spark_job_parse_as_valid_python_ast() -> None:
         ROOT / "de" / "spark" / "reconcile_expenses_job.py",
         ROOT / "de" / "airflow" / "dags" / "receiptflow_eod_reconciliation_dag.py",
         ROOT / "de" / "airflow" / "dags" / "receiptflow_mlops_feedback_dag.py",
+        ROOT / "de" / "airflow" / "dags" / "receiptflow_dba_maintenance_dag.py",
     ]
     for path in py_files:
         assert path.is_file(), f"Missing DE artifact: {path}"
@@ -72,3 +80,19 @@ def test_dba_production_configs_and_zero_sum_ledger_migration_exist() -> None:
         "fillfactor = 80",
     ):
         assert token in mig2
+
+    mig3 = (ROOT / "migrations" / "0003_covering_indexes_and_dba_views.sql").read_text(
+        encoding="utf-8"
+    )
+    for token in (
+        "INCLUDE (expense_case_id)",
+        "CREATE UNLOGGED TABLE IF NOT EXISTS rate_limit_window",
+        "v_dba_table_bloat_and_vacuum",
+        "v_dba_xid_wraparound_risk",
+        "v_dba_index_usage",
+    ):
+        assert token in mig3
+
+    caddy = (ROOT / "Caddyfile").read_text(encoding="utf-8")
+    assert "lb_policy least_conn" in caddy
+    assert "health_uri /health/ready" in caddy

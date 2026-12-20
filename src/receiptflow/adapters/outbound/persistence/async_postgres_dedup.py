@@ -120,8 +120,9 @@ class AsyncPostgresDedupMixin:
         return False
 
     async def get_spend_summary(self) -> dict[str, Any]:
-        """Compute Finance KPIs plus category breakdown in a single SQL CTE round-trip."""
-        async with self._pool.connection() as conn, conn.cursor() as cur:
+        """Compute Finance KPIs plus category breakdown on read pool in 1 SQL CTE round-trip."""
+        read_pool = getattr(self, "_read_pool", self._pool)
+        async with read_pool.connection() as conn, conn.cursor() as cur:
             row = await (
                 await cur.execute(
                     """
