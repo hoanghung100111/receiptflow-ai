@@ -47,13 +47,10 @@ jobs:
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_URI}")
           echo "image_digest_ref=${DIGEST}" >> "$GITHUB_OUTPUT"
       - name: Run Trivy CVE scan on pushed release artifact
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: "${{ steps.meta.outputs.image_digest_ref }}"
-          format: "table"
-          exit-code: "0"
-          ignore-unfixed: true
-          severity: "CRITICAL,HIGH"
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image --ignore-unfixed --severity CRITICAL,HIGH --exit-code 0 \
+            "${{ steps.meta.outputs.image_digest_ref }}"
 
   deploy-staging:
     needs: build-and-push-immutable-artifact
