@@ -20,6 +20,12 @@ _DEFAULT_DEV_TOKENS: dict[str, AuthenticatedActor] = {
         role=UserRole.REVIEWER,
         approval_limit_vnd=Decimal("500000000"),
     ),
+    "dev-admin-token": AuthenticatedActor(
+        user_id="33333333-3333-3333-3333-333333333333",
+        role=UserRole.ADMIN,
+        approval_limit_vnd=Decimal("5000000000"),
+        can_force_reclaim=True,
+    ),
 }
 
 

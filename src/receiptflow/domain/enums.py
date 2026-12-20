@@ -8,6 +8,7 @@ class UserRole(StrEnum):
 
     SUBMITTER = "SUBMITTER"
     REVIEWER = "REVIEWER"
+    ADMIN = "ADMIN"
 
 
 class CaseProcessingStatus(StrEnum):

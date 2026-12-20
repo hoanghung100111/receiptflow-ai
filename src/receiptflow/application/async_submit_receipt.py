@@ -221,8 +221,8 @@ class AsyncSubmitReceiptUseCase:
         self, actor: AuthenticatedActor, expense_case_id: str
     ) -> CaseAggregateSnapshot:
         """Acquire soft-lock review claim on READY_FOR_REVIEW ExpenseCase."""
-        if actor.role != UserRole.REVIEWER:
-            raise AuthorizationError("Only REVIEWER actors may claim ExpenseCases")
+        if actor.role not in (UserRole.REVIEWER, UserRole.ADMIN):
+            raise AuthorizationError("Only REVIEWER or ADMIN actors may claim ExpenseCases")
         existing = await self._repo.get_case_snapshot(expense_case_id)
         if existing is None:
             raise ResourceNotFoundError(f"ExpenseCase '{expense_case_id}' not found")

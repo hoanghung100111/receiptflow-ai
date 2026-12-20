@@ -1,5 +1,8 @@
 """Outbound adapter factories assembling AI pipelines, Postgres pools, sinks, S3 presigners."""
 
+import logging
+import sys
+
 from receiptflow.adapters.outbound.ai_cloud.cloud_llm_vlm_adapters import (
     CloudDirectVlmPipelineAdapter,
     CloudStructuredLlmAdapter,
@@ -128,3 +131,31 @@ def build_s3_presigner(settings: AppSettings) -> S3SigV4Presigner | None:
             region=st.s3_region,
         )
     return None
+
+
+def configure_logging(level: str = "INFO") -> None:
+    """Configure structured root logging once per process."""
+    logging.basicConfig(
+        level=getattr(logging, level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        stream=sys.stdout,
+        force=True,
+    )
+
+
+def build_platform_meta(
+    settings: AppSettings, service_role: str, active_pipeline: str
+) -> dict[str, object]:
+    """Assemble sanitized non-secret platform metadata for System Admin Console."""
+    return {
+        "environment": settings.app.environment,
+        "service_role": service_role,
+        "active_pipeline": active_pipeline,
+        "database_backend": settings.database.backend,
+        "storage_backend": settings.storage.backend,
+        "config_sha256": settings.config_sha256[:16],
+        "prompts_sha256": settings.prompts_sha256[:16],
+        "auto_approve_enabled": settings.worker.auto_approve_enabled,
+        "auto_approve_limit_vnd": settings.worker.auto_approve_limit_vnd,
+        "tier1_approval_limit_vnd": settings.worker.tier1_approval_limit_vnd,
+    }

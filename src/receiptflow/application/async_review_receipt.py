@@ -55,8 +55,8 @@ class AsyncReviewReceiptUseCase:
         self, actor: AuthenticatedActor, payload: ReviewDecisionInput
     ) -> CaseAggregateSnapshot:
         """Validate reviewer authority atomically persisting decision, audit, outbox."""
-        if actor.role != UserRole.REVIEWER:
-            raise AuthorizationError("Only actors with REVIEWER role may decide ExpenseCases")
+        if actor.role not in (UserRole.REVIEWER, UserRole.ADMIN):
+            raise AuthorizationError("Only REVIEWER or ADMIN actors may decide ExpenseCases")
 
         snapshot = await self._repo.get_case_snapshot(payload.expense_case_id)
         if snapshot is None:

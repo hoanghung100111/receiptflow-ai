@@ -190,6 +190,9 @@ class AsyncJobQueuePort(Protocol):
     ) -> Job:
         """Reschedule failed job or move to DEAD_LETTER verifying lease_epoch."""
 
+    async def list_recent_jobs(self, *, limit: int = 50) -> tuple[Job, ...]:
+        """Return most recent extraction jobs ordered newest first for Ops console."""
+
     async def wait_for_job_signal(self, timeout_seconds: float) -> None:
         """Await PostgreSQL LISTEN notification or fallback poll timeout."""
 
@@ -224,6 +227,9 @@ class AsyncOutboxRepositoryPort(Protocol):
 
     async def list_events_for_case(self, expense_case_id: str) -> Sequence[OutboxEvent]:
         """Return outbox events associated with an ExpenseCase."""
+
+    async def list_recent_outbox_events(self, *, limit: int = 50) -> tuple[OutboxEvent, ...]:
+        """Return most recent outbox events ordered newest first for Ops console."""
 
     async def wait_for_outbox_signal(self, timeout_seconds: float) -> None:
         """Await PostgreSQL LISTEN notification on outbox channel or timeout."""
