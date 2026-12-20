@@ -1,6 +1,8 @@
-"""Deterministic normalizer converting multi-currency receipt amounts, dates, text."""
+"""Deterministic NFC normalizer converting multi-currency receipt amounts, dates, text."""
 
 import re
+import unicodedata
+from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
@@ -13,7 +15,15 @@ _STANDARD_DECIMAL_CENTS_RE = re.compile(r"^(\d{1,3}(?:,\d{3})*|\d+)\.(\d{1,2})$"
 _EURO_DECIMAL_CENTS_RE = re.compile(r"^(\d{1,3}(?:\.\d{3})*|\d+),(\d{1,2})$")
 _THOUSAND_GROUP_RE = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
 _PLAIN_INT_RE = re.compile(r"^\d+$")
-_SHORTHAND_RE = re.compile(r"^(\d+(?:[.,]\d+)?)\s*([a-zA-Zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩị]+)$")
+_SHORTHAND_RE = re.compile(
+    r"^(\d+(?:[.,]\d+)?)\s*([a-zA-Zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+)$"
+)
+_MILLION_SUFFIXES: frozenset[str] = frozenset({"tr", "triệu", "trieu", "m"})
+_DEFAULT_FX_TO_VND: dict[str, Decimal] = {
+    "VND": Decimal("1"),
+    "MYR": Decimal("5700"),
+    "USD": Decimal("25400"),
+}
 
 _DATETIME_PATTERNS: tuple[tuple[str, bool], ...] = (
     ("%Y-%m-%dT%H:%M:%S", True),
@@ -57,7 +67,8 @@ class ReceiptFieldNormalizer:
         if raw_value is None or not raw_value.strip():
             return NormalizedAmountResult(raw_text=raw_value, amount=None, currency=None)
 
-        cleaned = _WHITESPACE_RE.sub(" ", raw_value.strip())
+        nfc_raw = unicodedata.normalize("NFC", raw_value.strip())
+        cleaned = _WHITESPACE_RE.sub(" ", nfc_raw)
         cleaned = _OCR_ZERO_FIX_RE.sub("0", cleaned)
 
         detected_currency = self._detect_currency(cleaned)
@@ -65,10 +76,15 @@ class ReceiptFieldNormalizer:
 
         shorthand_match = _SHORTHAND_RE.match(numeric_part)
         if shorthand_match:
-            num_token, suffix = shorthand_match.group(1), shorthand_match.group(2).lower()
+            num_token, suffix = shorthand_match.group(1), shorthand_match.group(2).casefold()
+            multiplier: Decimal | None = None
             if suffix in self._lexicon.shorthand_thousand_suffixes:
+                multiplier = Decimal("1000")
+            elif suffix in _MILLION_SUFFIXES:
+                multiplier = Decimal("1000000")
+            if multiplier is not None:
                 try:
-                    scaled = (Decimal(num_token.replace(",", ".")) * Decimal("1000")).quantize(
+                    scaled = (Decimal(num_token.replace(",", ".")) * multiplier).quantize(
                         Decimal("1")
                     )
                     return NormalizedAmountResult(
@@ -98,20 +114,27 @@ class ReceiptFieldNormalizer:
             inferred_curr = detected_currency or (
                 "MYR" if self._default_currency == "MYR" else self._default_currency
             )
+            dec_val = Decimal(f"{whole_digits}.{frac_digits}")
+            suspicious_vnd = detected_currency == "VND" and dec_val < Decimal("1000")
             return NormalizedAmountResult(
                 raw_text=raw_value,
-                amount=Decimal(f"{whole_digits}.{frac_digits}"),
+                amount=dec_val,
                 currency=inferred_curr,
+                is_suspicious_scale=suspicious_vnd,
             )
 
         euro_dec = _EURO_DECIMAL_CENTS_RE.match(numeric_compact)
         if euro_dec:
             whole_digits = euro_dec.group(1).replace(".", "")
             frac_digits = euro_dec.group(2).ljust(2, "0")
+            curr = detected_currency or self._default_currency
+            dec_val = Decimal(f"{whole_digits}.{frac_digits}")
+            suspicious_vnd = detected_currency == "VND" and dec_val < Decimal("1000")
             return NormalizedAmountResult(
                 raw_text=raw_value,
-                amount=Decimal(f"{whole_digits}.{frac_digits}"),
-                currency=detected_currency or self._default_currency,
+                amount=dec_val,
+                currency=curr,
+                is_suspicious_scale=suspicious_vnd,
             )
 
         if _THOUSAND_GROUP_RE.match(numeric_compact):
@@ -123,10 +146,13 @@ class ReceiptFieldNormalizer:
             )
 
         if _PLAIN_INT_RE.match(numeric_compact):
+            int_val = Decimal(numeric_compact)
+            suspicious_vnd = detected_currency == "VND" and Decimal("0") < int_val < Decimal("500")
             return NormalizedAmountResult(
                 raw_text=raw_value,
-                amount=Decimal(numeric_compact),
+                amount=int_val,
                 currency=detected_currency or self._default_currency,
+                is_suspicious_scale=suspicious_vnd,
             )
 
         return NormalizedAmountResult(raw_text=raw_value, amount=None, currency=detected_currency)
@@ -136,10 +162,12 @@ class ReceiptFieldNormalizer:
         if raw_value is None or not raw_value.strip():
             return None
 
-        cleaned = _WHITESPACE_RE.sub(" ", raw_value.strip())
+        cleaned = _WHITESPACE_RE.sub(" ", unicodedata.normalize("NFC", raw_value.strip()))
         cleaned = re.sub(r"^(ngày|ngay|date)\s*:?\s*", "", cleaned, flags=re.IGNORECASE)
         if cleaned.endswith("Z"):
             cleaned = cleaned[:-1]
+        if "+" in cleaned and "T" in cleaned:
+            cleaned = cleaned.split("+", maxsplit=1)[0]
 
         candidates = (cleaned, cleaned.title())
         for candidate in candidates:
@@ -152,24 +180,42 @@ class ReceiptFieldNormalizer:
         return None
 
     def normalize_text_display(self, raw_value: str | None) -> str | None:
-        """Collapse redundant whitespace while preserving original casing."""
+        """Apply Unicode NFC normalization collapsing redundant whitespace."""
         if raw_value is None:
             return None
-        collapsed = _WHITESPACE_RE.sub(" ", raw_value.strip())
+        nfc = unicodedata.normalize("NFC", raw_value.strip())
+        collapsed = _WHITESPACE_RE.sub(" ", nfc)
         return collapsed if collapsed else None
 
     def normalize_seller_for_eval(self, raw_value: str | None) -> str | None:
-        """Canonicalize seller name into lowercase trimmed form for exact-match scoring."""
+        """Canonicalize seller name into NFC casefolded form for exact-match scoring."""
         display = self.normalize_text_display(raw_value)
-        return display.lower() if display is not None else None
+        return display.casefold() if display is not None else None
+
+    def compute_base_vnd(
+        self,
+        amount: Decimal | None,
+        currency: str | None,
+        fx_rates: Mapping[str, Decimal] | None = None,
+    ) -> tuple[Decimal, Decimal | None]:
+        """Resolve exchange rate to VND paired with converted base VND amount."""
+        curr = (currency or self._default_currency or "VND").upper()
+        table = dict(_DEFAULT_FX_TO_VND)
+        if fx_rates:
+            table.update({k.upper(): v for k, v in fx_rates.items()})
+        rate = table.get(curr, Decimal("1"))
+        if amount is None:
+            return rate, None
+        return rate, (amount * rate).quantize(Decimal("0.01"))
 
     def extract_line_amounts(self, line_text: str) -> list[Decimal]:
         """Extract plausible decimal (MYR/USD) or thousand-grouped (VND) monetary values."""
+        nfc_line = unicodedata.normalize("NFC", line_text)
         candidates = re.findall(
             r"(?:RM|MYR|\$)?\s*\d{1,3}(?:,\d{3})*\.\d{2}\b"
             r"|\d{1,3}(?:[.,]\d{3})+(?:,00)?(?:\s*(?:đ|d|vnđ|vnd))?"
             r"|\d+\s*(?:k|nghìn|nghin)\b",
-            line_text,
+            nfc_line,
             flags=re.IGNORECASE,
         )
         amounts: list[Decimal] = []
@@ -180,27 +226,31 @@ class ReceiptFieldNormalizer:
         return amounts
 
     def _detect_currency(self, text: str) -> str | None:
-        lowered = text.lower()
+        lowered = unicodedata.normalize("NFC", text).casefold()
         for alias, canonical in sorted(
             self._lexicon.currency_aliases.items(),
             key=lambda item: len(item[0]),
             reverse=True,
         ):
-            if alias == "$":
+            norm_alias = unicodedata.normalize("NFC", alias).casefold()
+            if norm_alias == "$":
                 if "$" in lowered:
                     return canonical
-            elif re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", lowered) or lowered.endswith(alias):
+            elif re.search(rf"(?<!\w){re.escape(norm_alias)}(?!\w)", lowered) or lowered.endswith(
+                norm_alias
+            ):
                 return canonical
         return None
 
     def _strip_currency_tokens(self, text: str) -> str:
         stripped = text
         for alias in sorted(self._lexicon.currency_aliases, key=len, reverse=True):
-            if alias == "$":
+            norm_alias = unicodedata.normalize("NFC", alias)
+            if norm_alias == "$":
                 stripped = stripped.replace("$", " ")
             else:
                 stripped = re.sub(
-                    rf"(?i)(?<!\w){re.escape(alias)}(?!\w)|{re.escape(alias)}$",
+                    rf"(?i)(?<!\w){re.escape(norm_alias)}(?!\w)|{re.escape(norm_alias)}$",
                     " ",
                     stripped,
                 )

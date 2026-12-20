@@ -1,5 +1,7 @@
-"""Cross-field receipt verification service checking completeness plus Decimal arithmetic."""
+"""Cross-field receipt verification checking multi-line taxes, ambiguity, duplicates."""
 
+import re
+import unicodedata
 from collections.abc import Sequence
 from decimal import Decimal
 
@@ -30,6 +32,10 @@ class ReceiptVerificationService:
         spatial_lines_text: Sequence[str],
         sharpness_score: float,
         is_duplicate_image: bool,
+        is_visual_dhash_duplicate: bool = False,
+        is_semantic_duplicate: bool = False,
+        is_suspicious_scale: bool = False,
+        currency: str | None = "VND",
     ) -> VerificationSummary:
         """Compute risk flags plus candidate payable amounts for human review."""
         total_dec = (
@@ -48,40 +54,56 @@ class ReceiptVerificationService:
             flags.append(RiskFlag.LOW_IMAGE_CLARITY)
         if is_duplicate_image:
             flags.append(RiskFlag.DUPLICATE_IMAGE)
+        if is_visual_dhash_duplicate:
+            flags.append(RiskFlag.DUPLICATE_VISUAL_DHASH)
+        if is_semantic_duplicate:
+            flags.append(RiskFlag.DUPLICATE_SEMANTIC_RECEIPT)
+        if is_suspicious_scale:
+            flags.append(RiskFlag.SUSPICIOUS_VND_SCALE)
+            flags.append(RiskFlag.AMBIGUOUS_AMOUNT)
 
         subtotal_val: Decimal | None = None
-        discount_val = Decimal("0")
-        tax_val = Decimal("0")
+        discount_total = Decimal("0")
+        tax_total = Decimal("0")
+        has_discount = False
+        has_tax = False
         total_candidates: list[Decimal] = []
         all_line_amounts: list[Decimal] = []
 
         for raw_line in spatial_lines_text:
-            lowered = raw_line.lower()
+            lowered = unicodedata.normalize("NFC", raw_line).casefold()
             amounts = self._normalizer.extract_line_amounts(raw_line)
             if not amounts:
                 continue
             line_amount = amounts[-1]
             all_line_amounts.append(line_amount)
 
-            if self._contains_any(lowered, self._lexicon.non_total_cash_keywords):
+            if self._contains_word_keyword(lowered, self._lexicon.non_total_cash_keywords):
                 continue
-            if self._contains_any(lowered, self._lexicon.total_line_keywords):
+            if self._contains_word_keyword(lowered, self._lexicon.total_line_keywords):
                 total_candidates.append(line_amount)
-            elif self._contains_any(lowered, self._lexicon.subtotal_keywords):
+            elif self._contains_word_keyword(lowered, self._lexicon.subtotal_keywords):
                 subtotal_val = line_amount
-            elif self._contains_any(lowered, self._lexicon.discount_keywords):
-                discount_val = line_amount
-            elif self._contains_any(lowered, self._lexicon.tax_keywords):
-                tax_val = line_amount
+            elif self._contains_word_keyword(lowered, self._lexicon.discount_keywords):
+                discount_total += abs(line_amount)
+                has_discount = True
+            elif self._contains_word_keyword(lowered, self._lexicon.tax_keywords):
+                tax_total += line_amount
+                has_tax = True
 
         distinct_totals = sorted(set(total_candidates))
+        tolerance = Decimal("1") if (currency or "VND").upper() == "VND" else Decimal("0.05")
+
         if subtotal_val is not None and total_dec is not None:
-            expected_total = subtotal_val - discount_val + tax_val
-            if expected_total >= Decimal("0") and expected_total != total_dec:
+            expected_total = subtotal_val - discount_total + tax_total
+            if expected_total >= Decimal("0") and abs(expected_total - total_dec) > tolerance:
                 flags.append(RiskFlag.ARITHMETIC_MISMATCH)
 
         if total_dec is not None:
-            if len(distinct_totals) > 1 or (distinct_totals and total_dec not in distinct_totals):
+            if len(distinct_totals) > 1 or (
+                distinct_totals
+                and all(abs(total_dec - cand) > tolerance for cand in distinct_totals)
+            ):
                 flags.append(RiskFlag.AMBIGUOUS_AMOUNT)
         elif len(set(all_line_amounts)) > 1:
             flags.append(RiskFlag.AMBIGUOUS_AMOUNT)
@@ -90,8 +112,15 @@ class ReceiptVerificationService:
         return VerificationSummary(
             risk_flags=tuple(dict.fromkeys(flags)),
             candidate_amounts=tuple(candidate_pool),
+            subtotal_amount=subtotal_val,
+            discount_amount=discount_total if has_discount else None,
+            tax_amount=tax_total if has_tax else None,
         )
 
     @staticmethod
-    def _contains_any(text: str, keywords: Sequence[str]) -> bool:
-        return any(kw in text for kw in keywords)
+    def _contains_word_keyword(text: str, keywords: Sequence[str]) -> bool:
+        for kw in keywords:
+            norm_kw = unicodedata.normalize("NFC", kw).casefold().strip()
+            if norm_kw and re.search(rf"(?<!\w){re.escape(norm_kw)}(?!\w)", text):
+                return True
+        return False
