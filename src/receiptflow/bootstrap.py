@@ -126,6 +126,8 @@ def build_application_container(
     storage = LocalReceiptStorageAdapter(
         root_dir=settings.storage.root_dir,
         max_image_side_px=settings.storage.max_image_side_px,
+        max_image_pixels=settings.storage.max_image_pixels,
+        max_pdf_pages=settings.storage.max_pdf_pages,
         jpeg_quality=settings.storage.jpeg_quality,
         max_upload_bytes=settings.server.max_upload_bytes,
         allowed_mime_types=settings.server.allowed_mime_types,
@@ -193,12 +195,14 @@ def build_application_container(
         queue=persistence,
         concurrency=settings.worker.extraction_concurrency,
         fallback_poll_seconds=settings.worker.poll_interval_seconds,
+        heartbeat_path=settings.worker.extraction_heartbeat_path,
     )
     outbox_worker = AsyncOutboxWorker(
         use_case=sync_uc,
         outbox=persistence,
         batch_size=settings.worker.outbox_batch_size,
         fallback_poll_seconds=settings.worker.poll_interval_seconds,
+        heartbeat_path=settings.worker.outbox_heartbeat_path,
     )
     worker_bridge = SyncWorkerBridge(extraction_worker, outbox_worker)
 
@@ -208,6 +212,8 @@ def build_application_container(
         require_n8n_hmac=settings.security.require_n8n_hmac,
         n8n_webhook_secret=settings.security.n8n_webhook_secret,
         allow_dev_default_tokens=(settings.app.environment == "dev"),
+        max_webhook_skew_seconds=settings.security.max_webhook_skew_seconds,
+        default_approval_limit_vnd=Decimal(settings.security.default_approval_limit_vnd),
     )
     rate_limiter = SlidingWindowRateLimiterAdapter(
         enabled=settings.security.rate_limit_enabled,
@@ -249,6 +255,9 @@ def build_application_container(
             submit_limit_per_min=settings.security.submit_rate_limit_per_minute,
             review_limit_per_min=settings.security.review_rate_limit_per_minute,
             max_upload_bytes=settings.server.max_upload_bytes,
+            upload_chunk_bytes=settings.server.upload_chunk_bytes,
+            media_cache_max_age_seconds=settings.server.media_cache_max_age_seconds,
+            presign_ttl_seconds=settings.server.presign_ttl_seconds,
             s3_presigner=build_s3_presigner(settings),
         ),
         build_webhooks_router(sync_port=sync_uc, authenticator=authenticator),
@@ -269,6 +278,8 @@ def build_application_container(
         web_dir=settings.paths.web_dir,
         on_startup=_start_hooks,
         on_shutdown=_stop_hooks,
+        problem_type_base_uri=settings.server.problem_type_base_uri,
+        rate_limit_retry_after_seconds=settings.server.rate_limit_retry_after_seconds,
     )
     return ApplicationContainer(
         http_app=http_app,

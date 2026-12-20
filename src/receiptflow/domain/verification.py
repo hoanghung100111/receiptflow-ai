@@ -92,7 +92,11 @@ class ReceiptVerificationService:
                 has_tax = True
 
         distinct_totals = sorted(set(total_candidates))
-        tolerance = Decimal("1") if (currency or "VND").upper() == "VND" else Decimal("0.05")
+        tolerance = (
+            Decimal(self._lexicon.arithmetic_tolerance_vnd)
+            if (currency or "VND").upper() == "VND"
+            else Decimal(self._lexicon.arithmetic_tolerance_decimal)
+        )
 
         if subtotal_val is not None and total_dec is not None:
             expected_total = subtotal_val - discount_total + tax_total

@@ -21,8 +21,15 @@ from receiptflow.domain.exceptions import (
 from receiptflow.domain.identifiers import generate_uuid7
 
 
-def register_middleware_and_handlers(app: FastAPI) -> None:
+def register_middleware_and_handlers(
+    app: FastAPI,
+    *,
+    problem_type_base_uri: str = "https://receiptflow.internal/errors",
+    rate_limit_retry_after_seconds: int = 60,
+) -> None:
     """Attach X-Request-ID propagation middleware plus RFC 9457 error handlers."""
+    base_uri = problem_type_base_uri.rstrip("/")
+    retry_after_value = str(rate_limit_retry_after_seconds)
 
     @app.middleware("http")
     async def attach_correlation_id(
@@ -39,7 +46,9 @@ def register_middleware_and_handlers(app: FastAPI) -> None:
     async def handle_domain_error(request: Request, exc: ReceiptFlowError) -> JSONResponse:
         status_code, title = _map_status_and_title(exc)
         corr_id = getattr(request.state, "correlation_id", "")
-        headers = {"Retry-After": "60"} if isinstance(exc, RateLimitExceededError) else {}
+        headers = (
+            {"Retry-After": retry_after_value} if isinstance(exc, RateLimitExceededError) else {}
+        )
         span = trace.get_current_span()
         ctx = span.get_span_context() if span else None
         trace_id = f"{ctx.trace_id:032x}" if (ctx and ctx.is_valid) else ""
@@ -49,7 +58,7 @@ def register_middleware_and_handlers(app: FastAPI) -> None:
             headers=headers,
             media_type="application/problem+json",
             content={
-                "type": f"https://receiptflow.internal/errors/{exc.error_code.lower()}",
+                "type": f"{base_uri}/{exc.error_code.lower()}",
                 "title": title,
                 "status": status_code,
                 "detail": str(exc),

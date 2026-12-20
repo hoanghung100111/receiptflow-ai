@@ -104,6 +104,11 @@ class AsyncPostgresWriteMixin:
     ) -> bool:
         """Persist ExtractionRun verifying job lease_epoch fencing token returning True if won."""
         done_dt = parse_iso_dt(extraction_run.created_at)
+        final_status = (
+            JobStatus.DEAD_LETTER.value
+            if job.job_status == JobStatus.DEAD_LETTER
+            else JobStatus.SUCCEEDED.value
+        )
         async with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             fenced = await cur.execute(
                 """
@@ -114,7 +119,7 @@ class AsyncPostgresWriteMixin:
                   AND (locked_by = %s OR %s::text IS NULL)
                 """,
                 (
-                    JobStatus.SUCCEEDED.value,
+                    final_status,
                     done_dt,
                     job.job_id,
                     job.lease_epoch,

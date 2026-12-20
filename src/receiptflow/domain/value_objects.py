@@ -1,6 +1,6 @@
 """Immutable value objects representing receipt geometry, lexicons, ground truth."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
@@ -112,6 +112,12 @@ class NormalizationLexicon:
     tax_keywords: tuple[str, ...]
     non_total_cash_keywords: tuple[str, ...]
     seller_prefix_stopwords: tuple[str, ...]
+    shorthand_million_suffixes: tuple[str, ...] = ("tr", "triệu", "trieu", "m")
+    fx_rates_to_vnd: dict[str, str] = field(
+        default_factory=lambda: {"VND": "1", "MYR": "5700", "USD": "25400"}
+    )
+    arithmetic_tolerance_vnd: str = "1"
+    arithmetic_tolerance_decimal: str = "0.05"
 
 
 @dataclass(frozen=True)

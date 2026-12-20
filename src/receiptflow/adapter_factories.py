@@ -42,7 +42,12 @@ def build_pipeline_adapter(
     """Instantiate configured Cloud AI pipeline wrapped in PrivacyGatedPipelineAdapter."""
     chosen = pipeline_code or settings.pipelines.active_pipeline
     pipes = settings.pipelines
-    layout_builder = SpatialLayoutBuilder(y_tolerance_ratio=pipes.spatial_y_tolerance_ratio)
+    layout_builder = SpatialLayoutBuilder(
+        y_tolerance_ratio=pipes.spatial_y_tolerance_ratio,
+        max_lines_before_elision=pipes.spatial_max_lines_before_elision,
+        elision_head_lines=pipes.spatial_elision_head_lines,
+        elision_tail_lines=pipes.spatial_elision_tail_lines,
+    )
     extractor = CloudStructuredLlmAdapter(**pipes.llm_extractor.model_dump(exclude={"max_pixels"}))
     direct_vlm = CloudDirectVlmPipelineAdapter(
         **pipes.direct_vlm.model_dump(exclude={"seed"}),
@@ -55,7 +60,10 @@ def build_pipeline_adapter(
     if chosen == "C_unlimited_ocr_llm":
         primary: ExtractionPipelinePort = TwoStageOcrLlmPipelineAdapter(
             pipeline_code="C_unlimited_ocr_llm",
-            ocr_engine=CloudUnlimitedOcrAdapter(**pipes.unlimited_ocr.model_dump()),
+            ocr_engine=CloudUnlimitedOcrAdapter(
+                **pipes.unlimited_ocr.model_dump(),
+                transcription_prompt=settings.prompts["unlimited_ocr"],
+            ),
             extractor=extractor,
             layout_builder=layout_builder,
             prompt_template=settings.prompts["extract_spatial_ocr"],
@@ -98,6 +106,7 @@ def build_sync_sink(settings: AppSettings) -> AsyncSyncSinkPort:
             sheet_name=auto.google_sheets_sheet_name,
             access_token=auto.google_sheets_access_token,
             timeout_seconds=auto.timeout_seconds,
+            api_base_url=auto.google_sheets_api_base_url,
         )
     return HttpN8nWebhookAdapter(
         approved_sync_url=auto.approved_sync_webhook_url,

@@ -22,9 +22,13 @@ class SpatialLayoutBuilder:
         self,
         y_tolerance_ratio: float = 0.55,
         max_lines_before_elision: int = 65,
+        elision_head_lines: int = 25,
+        elision_tail_lines: int = 30,
     ) -> None:
         self._y_tolerance_ratio = y_tolerance_ratio
         self._max_lines = max_lines_before_elision
+        self._elision_head = elision_head_lines
+        self._elision_tail = elision_tail_lines
 
     def build_lines(
         self, ocr_lines: Sequence[OcrTextLine]
@@ -118,8 +122,8 @@ class SpatialLayoutBuilder:
         if total <= self._max_lines:
             return "\n".join(rendered_rows)
 
-        head_cut = 25
-        tail_start = max(head_cut, total - 30)
+        head_cut = self._elision_head
+        tail_start = max(head_cut, total - self._elision_tail)
         output: list[str] = list(rendered_rows[:head_cut])
         skipped = 0
         for row in rendered_rows[head_cut:tail_start]:

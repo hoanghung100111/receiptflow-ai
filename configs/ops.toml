@@ -17,6 +17,8 @@ max_failure_ratio = 0.05
 max_extraction_p95_ms = 15000.0
 bootstrap_resamples = 200
 random_seed = 42
+default_simulated_latency_ms = 2000.0
+default_simulated_cost_usd = 0.0003
 
 [slo]
 availability_target = 0.99

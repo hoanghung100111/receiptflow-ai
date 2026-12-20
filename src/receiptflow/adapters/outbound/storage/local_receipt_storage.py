@@ -22,6 +22,8 @@ class LocalReceiptStorageAdapter:
         *,
         root_dir: Path,
         max_image_side_px: int = 1600,
+        max_image_pixels: int = 36_000_000,
+        max_pdf_pages: int = 3,
         jpeg_quality: int = 88,
         max_upload_bytes: int = 10_485_760,
         allowed_mime_types: tuple[str, ...] = (
@@ -38,6 +40,8 @@ class LocalReceiptStorageAdapter:
         self._root_dir = root_dir.resolve()
         self._preprocessor = ReceiptMediaPreprocessor(
             max_image_side_px=max_image_side_px,
+            max_image_pixels=max_image_pixels,
+            max_pdf_pages=max_pdf_pages,
             jpeg_quality=jpeg_quality,
             max_upload_bytes=max_upload_bytes,
             allowed_mime_types=allowed_mime_types,
@@ -76,10 +80,6 @@ class LocalReceiptStorageAdapter:
             raise ResourceNotFoundError(f"Stored receipt '{storage_key}' not found")
         mime = "application/xml" if storage_key.endswith(".xml") else "image/jpeg"
         return target.read_bytes(), mime
-
-    def build_download_url(self, expense_case_id: str, version_number: int) -> str:
-        """Return canonical relative API media download path."""
-        return f"/v1/cases/{expense_case_id}/versions/{version_number}/image"
 
     def _persist_prepared(
         self,

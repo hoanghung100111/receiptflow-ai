@@ -67,6 +67,7 @@ class ReceiptMediaPreprocessor:
         self,
         *,
         max_image_side_px: int = 1600,
+        max_image_pixels: int = 36_000_000,
         jpeg_quality: int = 88,
         max_upload_bytes: int = 10_485_760,
         max_pdf_pages: int = 3,
@@ -81,6 +82,7 @@ class ReceiptMediaPreprocessor:
             "text/xml",
         ),
     ) -> None:
+        Image.MAX_IMAGE_PIXELS = max_image_pixels
         self._max_side = max_image_side_px
         self._jpeg_quality = jpeg_quality
         self._max_bytes = max_upload_bytes

@@ -124,14 +124,25 @@ def run_golden_mlops_gate(settings: AppSettings) -> dict[str, Any]:
                 seller_exact=seller_exact,
                 timestamp_exact=ts_exact,
                 total_cost_exact=cost_exact,
-                latency_ms=float(item.get("simulated_latency_ms", 2000.0)),
-                cost_usd=0.0003,
+                latency_ms=float(
+                    item.get(
+                        "simulated_latency_ms",
+                        settings.ops.mlops_gate.default_simulated_latency_ms,
+                    )
+                ),
+                cost_usd=settings.ops.mlops_gate.default_simulated_cost_usd,
             )
         )
         binary_cost_scores.append(1.0 if cost_exact else 0.0)
 
     summary = ReceiptEvaluationScorer.aggregate(outcomes)
-    gate = MlOpsPromotionGate(MlOpsGateThresholds(**settings.ops.mlops_gate.model_dump()))
+    gate = MlOpsPromotionGate(
+        MlOpsGateThresholds(
+            **settings.ops.mlops_gate.model_dump(
+                exclude={"default_simulated_latency_ms", "default_simulated_cost_usd"}
+            )
+        )
+    )
     verdict = gate.enforce(
         stage_metrics=summary,
         total_cost_binary_scores=binary_cost_scores,
