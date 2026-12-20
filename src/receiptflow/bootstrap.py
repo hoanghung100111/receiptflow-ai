@@ -4,23 +4,26 @@ import asyncio
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
-from decimal import Decimal
 
 from fastapi import FastAPI
 
 from receiptflow.adapter_factories import (
     build_authenticator,
     build_lexicon,
+    build_master_data_repo,
     build_persistence,
     build_pipeline_adapter,
     build_platform_meta,
+    build_policy_engine,
     build_s3_presigner,
+    build_storage,
     build_sync_sink,
     configure_logging,
 )
 from receiptflow.adapters.inbound.http.admin_router import build_admin_router
 from receiptflow.adapters.inbound.http.app_factory import create_http_app
 from receiptflow.adapters.inbound.http.cases_router import build_cases_router
+from receiptflow.adapters.inbound.http.master_data_router import build_master_data_router
 from receiptflow.adapters.inbound.http.ops_router import build_ops_router
 from receiptflow.adapters.inbound.http.webhooks_router import build_webhooks_router
 from receiptflow.adapters.inbound.worker.async_workers import (
@@ -39,9 +42,6 @@ from receiptflow.adapters.outbound.persistence.async_memory_repository import (
 from receiptflow.adapters.outbound.persistence.async_postgres_repository import (
     AsyncPostgresPersistenceAdapter,
 )
-from receiptflow.adapters.outbound.storage.local_receipt_storage import (
-    LocalReceiptStorageAdapter,
-)
 from receiptflow.adapters.security.sliding_window_rate_limiter import (
     SlidingWindowRateLimiterAdapter,
 )
@@ -52,7 +52,6 @@ from receiptflow.application.async_submit_receipt import AsyncSubmitReceiptUseCa
 from receiptflow.config.settings import AppSettings, ServiceRole
 from receiptflow.domain.incident_diagnostician import SloPolicy
 from receiptflow.domain.normalization import ReceiptFieldNormalizer
-from receiptflow.domain.policy_engine import ExpensePolicyConfig, ExpensePolicyEngine
 from receiptflow.domain.telemetry_aggregator import TelemetryAggregator
 from receiptflow.domain.verification import ReceiptVerificationService
 from receiptflow.ports.ai_extraction import ExtractionPipelinePort
@@ -113,16 +112,7 @@ def build_application_container(
     """Wire complete Hexagonal v2.0 async container for dev, staging, or production."""
     effective_role = role or settings.app.service_role
     persistence = build_persistence(settings)
-
-    storage = LocalReceiptStorageAdapter(
-        root_dir=settings.storage.root_dir,
-        max_image_side_px=settings.storage.max_image_side_px,
-        max_image_pixels=settings.storage.max_image_pixels,
-        max_pdf_pages=settings.storage.max_pdf_pages,
-        jpeg_quality=settings.storage.jpeg_quality,
-        max_upload_bytes=settings.server.max_upload_bytes,
-        allowed_mime_types=settings.server.allowed_mime_types,
-    )
+    storage = build_storage(settings)
     lexicon = build_lexicon(settings)
     normalizer = ReceiptFieldNormalizer(
         lexicon, default_currency=settings.pipelines.default_currency
@@ -130,16 +120,7 @@ def build_application_container(
     verifier = ReceiptVerificationService(
         lexicon, normalizer, min_sharpness_score=settings.storage.min_sharpness_score
     )
-    policy_engine = ExpensePolicyEngine(
-        ExpensePolicyConfig(
-            auto_approve_enabled=settings.worker.auto_approve_enabled,
-            auto_approve_limit_vnd=Decimal(settings.worker.auto_approve_limit_vnd),
-            tier1_approval_limit_vnd=Decimal(settings.worker.tier1_approval_limit_vnd),
-            prespend_budget_tolerance_ratio=Decimal(
-                str(settings.worker.prespend_budget_tolerance_ratio)
-            ),
-        )
-    )
+    policy_engine = build_policy_engine(settings)
     aggregator = TelemetryAggregator(
         long_window_seconds=settings.ops.slo.long_window_seconds,
         short_window_seconds=settings.ops.slo.short_window_seconds,
@@ -271,6 +252,10 @@ def build_application_container(
             slo_policy=slo_policy,
             platform_meta=build_platform_meta(settings, effective_role, pipeline.pipeline_code),
             drain_workers=worker_bridge.run_once_async,
+        ),
+        build_master_data_router(
+            authenticator=authenticator,
+            master_data_repo=build_master_data_repo(persistence),
         ),
     )
 
