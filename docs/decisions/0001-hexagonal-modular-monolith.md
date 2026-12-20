@@ -23,7 +23,7 @@ Chọn **Option A (Hexagonal Modular Monolith)**; không tách microservices và
 
 ## 4. Hệ quả & Đánh đổi
 - **Tích cực:** Giữ nguyên giao dịch ACID trong một cơ sở dữ liệu PostgreSQL; tái sử dụng 100% logic chuẩn hóa và kiểm chứng giữa luồng Web thật và luồng CLI Benchmark.
-- **Đánh đổi:** Đòi hỏi kỷ luật review nghiêm ngặt để không import nhầm thư viện hạ tầng vào `domain/` hoặc `application/` (kiểm soát qua `CLEAN_CODE_RULEBOOK` Mục VII và review PR).
+- **Đánh đổi:** Đòi hỏi kỷ luật review nghiêm ngặt để không import nhầm thư viện hạ tầng vào `domain/` hoặc `application/` (kiểm soát tự động bằng test AST `tests/unit/test_architecture_invariants.py` và review PR).
 
 ## 5. Ngưỡng xem xét lại (Revisit Triggers)
 - Tách tiến trình/service riêng khi và chỉ khi có yêu cầu autoscale độc lập do nghẽn CPU thực tế hoặc tách nhiều nhóm phát triển.
