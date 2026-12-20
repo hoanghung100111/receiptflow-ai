@@ -60,6 +60,8 @@ function lifecycleStep(status: string): number {
 export function EmployeePortal() {
   const token = useReceiptFlowSession((s) => s.token)
   const [cases, setCases] = useState<ExpenseCaseSummary[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [reports, setReports] = useState<ExpenseReportDto[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -80,11 +82,26 @@ export function EmployeePortal() {
         receiptFlowApi.listReports(),
       ])
       setCases(casesRes.items)
+      setNextCursor(casesRes.next_cursor)
       setReports(reportsRes.items)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load cases')
     }
   }, [])
+
+  async function handleLoadMore() {
+    if (!nextCursor) return
+    setLoadingMore(true)
+    try {
+      const page = await receiptFlowApi.listCases('', nextCursor)
+      setCases((prev) => [...prev, ...page.items])
+      setNextCursor(page.next_cursor)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Load more failed')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const liveConnected = useLivePortalEvents(loadData)
 
@@ -387,6 +404,18 @@ export function EmployeePortal() {
                   )}
                 </TableBody>
               </Table>
+              {nextCursor && (
+                <div className='mt-3 flex justify-center'>
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {loadingMore ? 'Loading...' : 'Load More Cases'}
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
