@@ -1,0 +1,15 @@
+name: receiptflow_analytics
+version: "1.0.0"
+config-version: 2
+
+profile: receiptflow_postgres
+
+model-paths: ["models"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  receiptflow_analytics:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table
