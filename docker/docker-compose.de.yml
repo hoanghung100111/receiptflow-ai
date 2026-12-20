@@ -12,6 +12,8 @@ services:
       - "max_replication_slots=8"
       - "-c"
       - "max_wal_senders=8"
+      - "-c"
+      - "max_slot_wal_keep_size=4GB"
 
   redpanda:
     image: docker.redpanda.com/redpandadata/redpanda:v24.2.8

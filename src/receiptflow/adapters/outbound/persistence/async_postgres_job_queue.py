@@ -210,9 +210,10 @@ class AsyncPostgresJobQueueMixin:
         await self._listen_channel_once("receiptflow_jobs", timeout_seconds)
 
     async def _listen_channel_once(self, channel: str, timeout_seconds: float) -> None:
+        listen_dsn = getattr(self, "_direct_dsn", self._dsn)
         try:
             async with await AsyncConnection.connect(
-                self._dsn, autocommit=True, row_factory=dict_row
+                listen_dsn, autocommit=True, row_factory=dict_row
             ) as lconn:
                 await lconn.execute(f"LISTEN {channel}")
                 gen = lconn.notifies(timeout=timeout_seconds, stop_after=1)

@@ -103,6 +103,7 @@ class DatabaseSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     backend: Literal["memory", "postgres"] = "memory"
     database_url: str | None = None
+    direct_database_url: str | None = None
     connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
     pool_min_size: int = Field(default=1, ge=1, le=100)
     pool_max_size: int = Field(default=10, ge=1, le=200)

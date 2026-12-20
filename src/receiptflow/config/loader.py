@@ -120,6 +120,8 @@ class SettingsLoader:
             db_section["backend"] = db_backend.strip().lower()
         if db_url := self._env.get("DATABASE_URL"):
             db_section["database_url"] = db_url
+        if direct_url := self._env.get("DATABASE_DIRECT_URL"):
+            db_section["direct_database_url"] = direct_url
         app_cfg["database"] = db_section
 
         auto_section = dict(app_cfg["automation"])

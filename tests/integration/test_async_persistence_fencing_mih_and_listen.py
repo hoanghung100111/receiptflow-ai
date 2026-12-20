@@ -250,6 +250,11 @@ async def _verify_v2_repository_contract(repo: Any) -> None:
     assert len(page2.items) == 1
     assert page2.items[0].expense_case_id == case1_id
 
+    # Single-query / single-pass spend summary aggregation (zero N+1)
+    summary = await repo.get_spend_summary()
+    assert summary["total_cases"] >= 2
+    assert isinstance(summary["category_totals_vnd"], dict)
+
 
 @pytest.mark.asyncio
 async def test_in_memory_async_repository_satisfies_v2_fencing_mih_and_cursor_contract() -> None:
@@ -264,12 +269,55 @@ async def test_in_memory_async_repository_satisfies_v2_fencing_mih_and_cursor_co
 )
 @pytest.mark.asyncio
 async def test_postgres16_async_repository_satisfies_v2_fencing_mih_and_cursor_contract() -> None:
+    import psycopg
+
     repo_root = Path(__file__).resolve().parents[2]
+    dsn = os.environ["TEST_POSTGRES_URL"]
     pg = AsyncPostgresPersistenceAdapter(
-        dsn=os.environ["TEST_POSTGRES_URL"],
+        dsn=dsn,
+        direct_dsn=dsn,
         migrations_dir=repo_root / "migrations",
     )
     try:
         await _verify_v2_repository_contract(pg)
+
+        # Verify Double-Entry Zero-Sum Deferred Trigger on live PostgreSQL 16
+        acct_exp = generate_uuid7()
+        acct_bud = generate_uuid7()
+        j_ok = generate_uuid7()
+        j_bad = generate_uuid7()
+        async with pg._pool.connection() as conn:
+            async with conn.transaction(), conn.cursor() as cur:
+                await cur.execute(
+                    "INSERT INTO ledger_account "
+                    "(account_id, account_code, account_name, account_type) "
+                    "VALUES (%s, %s, 'Expense', 'EXPENSE'), (%s, %s, 'Budget', 'BUDGET')",
+                    (acct_exp, f"EXP-{acct_exp[-6:]}", acct_bud, f"BUD-{acct_bud[-6:]}"),
+                )
+                await cur.execute(
+                    "INSERT INTO ledger_journal (journal_id, idempotency_key, description) "
+                    "VALUES (%s, %s, 'Balanced test')",
+                    (j_ok, f"idem-ok-{j_ok[-6:]}"),
+                )
+                await cur.execute(
+                    "INSERT INTO ledger_entry "
+                    "(entry_id, journal_id, account_id, debit_vnd, credit_vnd) "
+                    "VALUES (%s, %s, %s, 185000.00, 0), (%s, %s, %s, 0, 185000.00)",
+                    (generate_uuid7(), j_ok, acct_exp, generate_uuid7(), j_ok, acct_bud),
+                )
+
+            with pytest.raises(psycopg.errors.RaiseException, match="zero-sum"):
+                async with conn.transaction(), conn.cursor() as cur:
+                    await cur.execute(
+                        "INSERT INTO ledger_journal (journal_id, idempotency_key, description) "
+                        "VALUES (%s, %s, 'Unbalanced test')",
+                        (j_bad, f"idem-bad-{j_bad[-6:]}"),
+                    )
+                    await cur.execute(
+                        "INSERT INTO ledger_entry "
+                        "(entry_id, journal_id, account_id, debit_vnd, credit_vnd) "
+                        "VALUES (%s, %s, %s, 185000.00, 0), (%s, %s, %s, 0, 100000.00)",
+                        (generate_uuid7(), j_bad, acct_exp, generate_uuid7(), j_bad, acct_bud),
+                    )
     finally:
         await pg.close()
