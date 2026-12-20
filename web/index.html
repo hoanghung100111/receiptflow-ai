@@ -3,57 +3,340 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ReceiptFlow AI — Trích xuất Biên lai & Duyệt Chi tiêu</title>
+  <title>ReceiptFlow Enterprise — Spend &amp; Automation Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <h1>ReceiptFlow AI</h1>
-      <p class="subtitle">Hệ thống trích xuất biên lai tiếng Việt & điều phối chi tiêu (Hexagonal MVP)</p>
-    </div>
-    <div class="toolbar">
-      <label for="tokenSelect">Vai trò phiên:</label>
-      <select id="tokenSelect">
-        <option value="dev-submitter-token">SUBMITTER (Người nộp)</option>
-        <option value="dev-reviewer-token">REVIEWER (Người duyệt)</option>
-      </select>
-      <span id="opsBadge" class="badge">SLO: Đang kiểm tra...</span>
-    </div>
-  </header>
-
-  <main class="grid">
-    <section class="card">
-      <h2>1. Nộp ảnh biên lai</h2>
-      <form id="submitForm">
-        <label>Mục đích chi tiêu *
-          <input type="text" id="purposeInput" required placeholder="VD: Mua vật tư cho nhóm" />
-        </label>
-        <label>Mô tả chi tiết
-          <textarea id="descInput" rows="2" placeholder="VD: Giấy và bút phục vụ cuộc họp"></textarea>
-        </label>
-        <label>Ảnh biên lai (JPEG/PNG/WEBP) *
-          <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" required />
-        </label>
-        <button type="submit" class="btn primary">Tải lên & Xử lý AI</button>
-      </form>
-      <p id="submitStatus" class="status-note"></p>
-    </section>
-
-    <section class="card">
-      <div class="row-between">
-        <h2>2. Danh sách hồ sơ (ExpenseCase)</h2>
-        <button id="refreshBtn" type="button" class="btn">Làm mới</button>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">RF</div>
+        <div>
+          <span class="brand-title">ReceiptFlow</span>
+          <span class="brand-sub">Enterprise Ops Platform</span>
+        </div>
       </div>
-      <div id="caseList" class="case-list"></div>
-    </section>
 
-    <section class="card full-width" id="detailPanel" hidden>
-      <h2>3. Chi tiết đối chiếu & Quyết định duyệt</h2>
-      <div id="detailContent" class="detail-grid"></div>
-    </section>
-  </main>
+      <div class="nav-label">Workspaces (3 Portals)</div>
+      <button class="nav-item active" data-portal="employee" id="nav-employee">
+        <span>1. Employee Portal</span>
+        <span class="nav-badge" id="badge-employee">0</span>
+      </button>
+      <button class="nav-item" data-portal="finance" id="nav-finance">
+        <span>2. Finance &amp; Approval</span>
+        <span class="nav-badge" id="badge-finance">0</span>
+      </button>
+      <button class="nav-item" data-portal="admin" id="nav-admin">
+        <span>3. System &amp; Automation</span>
+        <span class="nav-badge" id="badge-admin">OPS</span>
+      </button>
 
-  <script src="/static/app.js"></script>
+      <div class="sidebar-footer">
+        <div id="actor-meta">Authenticating...</div>
+        <div style="margin-top:6px;">Architecture: Brex Anchor + Ramp UI</div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="page-title" id="portal-heading">Employee Portal</h1>
+          <span class="pill pill-info" id="env-pill">dev</span>
+        </div>
+        <div class="topbar-right">
+          <div class="role-switcher">
+            <label for="token-select">Session:</label>
+            <select id="token-select">
+              <option value="dev-admin-token">Admin (All 3 Portals)</option>
+              <option value="dev-reviewer-token">Finance Reviewer (Portal 1 + 2)</option>
+              <option value="dev-submitter-token">Employee Submitter (Portal 1)</option>
+            </select>
+          </div>
+          <button class="btn btn-sm" id="btn-refresh">Refresh</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- PORTAL 1: EMPLOYEE PORTAL -->
+        <section id="portal-employee" class="portal-section">
+          <div class="grid-2">
+            <div class="card">
+              <div class="section-head">
+                <h2>Submit New Expense Receipt</h2>
+                <span class="pill pill-info">JPEG · PNG · HEIC · PDF · GDT XML</span>
+              </div>
+              <form id="submit-form">
+                <div class="form-row">
+                  <label for="receipt-file">Receipt Image or E-Invoice XML</label>
+                  <div class="dropzone" id="dropzone">
+                    <input type="file" id="receipt-file" accept="image/*,.pdf,.xml" required />
+                    <div class="muted" style="font-size:12px; margin-top:6px;">Fast-Path GDT XML/QR parsed deterministically in &lt;20ms</div>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label for="purpose-input">Business Purpose</label>
+                  <input class="input" id="purpose-input" type="text" placeholder="VD: Tiếp khách đối tác Q4, Mua văn phòng phẩm..." required />
+                </div>
+                <div class="grid-equal" style="margin-bottom:0;">
+                  <div class="form-row">
+                    <label for="category-select">Category</label>
+                    <select class="select" id="category-select">
+                      <option value="GENERAL">GENERAL</option>
+                      <option value="TRAVEL">TRAVEL</option>
+                      <option value="MEALS">MEALS</option>
+                      <option value="OFFICE">OFFICE</option>
+                      <option value="SOFTWARE">SOFTWARE</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label for="report-select">Expense Report (Optional)</label>
+                    <select class="select" id="report-select">
+                      <option value="">Standalone Expense</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label for="desc-input">Notes / Cost Center</label>
+                  <input class="input" id="desc-input" type="text" placeholder="Optional details for Finance Reviewer" />
+                </div>
+                <button class="btn btn-primary" type="submit" style="width:100%;">Submit Expense Case</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="section-head">
+                <h2>My Submitted Expense Cases</h2>
+                <button class="btn btn-sm" id="btn-new-report">+ New Expense Report</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Case Code</th>
+                      <th>Purpose</th>
+                      <th>Category</th>
+                      <th>Status</th>
+                      <th>Sync</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="employee-cases-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PORTAL 2: FINANCE & APPROVAL PORTAL -->
+        <section id="portal-finance" class="portal-section hidden">
+          <div class="kpi-grid">
+            <div class="card">
+              <div class="kpi-label">Approved Spend (VND)</div>
+              <div class="kpi-value tabular" id="kpi-approved">0 ₫</div>
+              <div class="kpi-sub">Synced or queued for ERP/Sheets</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Pending Review (VND)</div>
+              <div class="kpi-value tabular" id="kpi-pending">0 ₫</div>
+              <div class="kpi-sub">Awaiting Finance sign-off</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">STP Auto-Approved</div>
+              <div class="kpi-value tabular" id="kpi-stp">0</div>
+              <div class="kpi-sub">Zero-touch policy compliant</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">Human Correction Rate</div>
+              <div class="kpi-value tabular" id="kpi-drift">0%</div>
+              <div class="kpi-sub">Feeds MLOps Drift Gate</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h2>Unified Approval Inbox</h2>
+              <div class="tabs" id="finance-tabs">
+                <button class="tab-btn active" data-status="">All</button>
+                <button class="tab-btn" data-status="READY_FOR_REVIEW">Ready for Review</button>
+                <button class="tab-btn" data-status="APPROVED">Approved</button>
+                <button class="tab-btn" data-status="CHANGES_REQUESTED">Changes Requested</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Case Code</th>
+                    <th>Purpose</th>
+                    <th>Category</th>
+                    <th>Tier</th>
+                    <th>Status</th>
+                    <th>Sync</th>
+                    <th>Updated</th>
+                  </tr>
+                </thead>
+                <tbody id="finance-cases-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- PORTAL 3: SYSTEM & AUTOMATION ADMIN CONSOLE -->
+        <section id="portal-admin" class="portal-section hidden">
+          <div class="grid-equal">
+            <div class="card">
+              <div class="section-head">
+                <h2>Platform Control Plane &amp; Policy Bounds</h2>
+                <button class="btn btn-primary btn-sm" id="btn-drain-workers">Drain Workers Now</button>
+              </div>
+              <div id="admin-platform-meta" class="tabular" style="font-size:13px; line-height:24px;"></div>
+            </div>
+
+            <div class="card">
+              <div class="section-head">
+                <h2>SRE SLO Burn-Rate &amp; Fault Diagnosis</h2>
+                <span class="pill pill-success" id="sre-severity-pill">OK</span>
+              </div>
+              <div id="admin-sre-meta" class="tabular" style="font-size:13px; line-height:24px;"></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:18px;">
+            <div class="section-head">
+              <h2>Data Engineering &amp; Automation Backbone (Brex / Ramp Pattern)</h2>
+              <span class="pill pill-info">docker/docker-compose.de.yml</span>
+            </div>
+            <div class="pipeline-flow">
+              <div class="pipeline-node">
+                <strong>1. PostgreSQL 16 WAL</strong>
+                <span>OLTP ACID + LISTEN/NOTIFY + Outbox</span>
+              </div>
+              <div class="pipeline-node">
+                <strong>2. Debezium CDC</strong>
+                <span>pgoutput WAL -&gt; Outbox EventRouter</span>
+              </div>
+              <div class="pipeline-node">
+                <strong>3. Redpanda / Kafka</strong>
+                <span>events.receiptflow.* topics</span>
+              </div>
+              <div class="pipeline-node">
+                <strong>4. Spark + dbt</strong>
+                <span>EOD Bank Recon + Spend Marts</span>
+              </div>
+              <div class="pipeline-node">
+                <strong>5. Apache Airflow</strong>
+                <span>Daily Recon + Weekly MLOps Gate</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-equal">
+            <div class="card">
+              <div class="section-head">
+                <h2>Extraction Job Queue &amp; Lease Fencing</h2>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Job ID</th>
+                      <th>Status</th>
+                      <th>Attempts</th>
+                      <th>Epoch</th>
+                      <th>Error</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-jobs-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="section-head">
+                <h2>Transactional Outbox &amp; Sync Delivery</h2>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Event Type</th>
+                      <th>Status</th>
+                      <th>Attempts</th>
+                      <th>Idempotency Key</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-outbox-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Split-Screen Review & OCR Grounding Drawer -->
+  <div class="drawer-backdrop hidden" id="review-drawer">
+    <div class="drawer">
+      <div class="drawer-header">
+        <div>
+          <strong id="drawer-title">Case Review</strong>
+          <span class="muted tabular" id="drawer-sub" style="margin-left:8px; font-size:12px;"></span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-charcoal btn-sm" id="btn-claim-case">Claim Lock</button>
+          <button class="btn btn-sm" id="btn-close-drawer">Close</button>
+        </div>
+      </div>
+      <div class="drawer-body">
+        <div class="drawer-pane">
+          <img id="drawer-image" class="receipt-preview" alt="Receipt preview" />
+          <div style="margin-top:12px;" id="drawer-flags"></div>
+          <div class="evidence-box" id="drawer-evidence">No OCR evidence lines available.</div>
+        </div>
+        <div class="drawer-pane">
+          <form id="review-form">
+            <div class="form-row">
+              <label for="rev-seller">Seller</label>
+              <input class="input" id="rev-seller" type="text" />
+            </div>
+            <div class="form-row">
+              <label for="rev-address">Seller Address</label>
+              <input class="input" id="rev-address" type="text" />
+            </div>
+            <div class="grid-equal" style="margin-bottom:0;">
+              <div class="form-row">
+                <label for="rev-timestamp">Timestamp (ISO)</label>
+                <input class="input tabular" id="rev-timestamp" type="text" />
+              </div>
+              <div class="form-row">
+                <label for="rev-currency">Currency</label>
+                <input class="input" id="rev-currency" type="text" value="VND" />
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="rev-total">Total Cost</label>
+              <input class="input tabular" id="rev-total" type="text" />
+            </div>
+            <div class="form-row">
+              <label for="rev-message">Change Request / Rejection Note</label>
+              <textarea class="textarea" id="rev-message" rows="2" placeholder="Required only for Request Changes"></textarea>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:14px;">
+              <button class="btn btn-primary" type="button" id="btn-approve" style="flex:1;">Approve &amp; Sync</button>
+              <button class="btn" type="button" id="btn-request-changes">Request Changes</button>
+              <button class="btn" type="button" id="btn-reject">Reject</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>
