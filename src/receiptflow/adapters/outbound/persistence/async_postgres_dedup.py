@@ -136,7 +136,7 @@ class AsyncPostgresDedupMixin:
                             (rd.review_decision_id IS NOT NULL) AS is_reviewed,
                             (rd.edited_fields IS NOT NULL
                              AND jsonb_array_length(rd.edited_fields) > 0) AS is_edited,
-                            (rd.reviewer_user_id = 'SYSTEM_STP_AUTO') AS is_stp
+                            (rd.reviewer_user_id::text = 'SYSTEM_STP_AUTO') AS is_stp
                         FROM expense_case ec
                         LEFT JOIN submission_version sv
                           ON sv.expense_case_id = ec.expense_case_id
