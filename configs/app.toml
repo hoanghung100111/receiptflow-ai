@@ -68,6 +68,7 @@ tier1_approval_limit_vnd = 5000000
 extraction_heartbeat_path = "/tmp/receiptflow_worker_extraction.json"
 outbox_heartbeat_path = "/tmp/receiptflow_worker_outbox.json"
 healthcheck_max_age_seconds = 35.0
+shutdown_grace_seconds = 25.0
 
 [automation]
 approved_sync_webhook_url = "http://localhost:5678/webhook/receiptflow-sync"

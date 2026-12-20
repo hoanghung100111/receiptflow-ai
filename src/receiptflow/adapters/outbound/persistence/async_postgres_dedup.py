@@ -118,3 +118,76 @@ class AsyncPostgresDedupMixin:
                 ).fetchone()
                 return sem_hit is not None
         return False
+
+    async def get_spend_summary(self) -> dict[str, Any]:
+        """Compute Finance KPIs plus category breakdown in a single SQL CTE round-trip."""
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            row = await (
+                await cur.execute(
+                    """
+                    WITH latest AS (
+                        SELECT
+                            ec.processing_status,
+                            COALESCE(ec.category_code, 'GENERAL') AS category_code,
+                            COALESCE(rd.base_total_cost_vnd, er.base_total_cost_vnd, 0) AS amt_vnd,
+                            (er.risk_flags_json IS NOT NULL
+                             AND jsonb_array_length(er.risk_flags_json) > 0) AS has_risk,
+                            (rd.review_decision_id IS NOT NULL) AS is_reviewed,
+                            (rd.edited_fields_json IS NOT NULL
+                             AND jsonb_array_length(rd.edited_fields_json) > 0) AS is_edited,
+                            (rd.reviewer_user_id = 'SYSTEM_STP_AUTO') AS is_stp
+                        FROM expense_case ec
+                        LEFT JOIN submission_version sv
+                          ON sv.expense_case_id = ec.expense_case_id
+                         AND sv.version_number = ec.current_version_number
+                        LEFT JOIN extraction_run er
+                          ON er.submission_version_id = sv.submission_version_id
+                        LEFT JOIN review_decision rd
+                          ON rd.submission_version_id = sv.submission_version_id
+                    ),
+                    by_status AS (
+                        SELECT processing_status, COUNT(*)::int AS cnt
+                        FROM latest GROUP BY processing_status
+                    ),
+                    by_cat AS (
+                        SELECT category_code, SUM(amt_vnd)::numeric(18,2) AS total_vnd
+                        FROM latest GROUP BY category_code
+                    )
+                    SELECT
+                        (SELECT COUNT(*)::int FROM latest) AS total_cases,
+                        COALESCE((SELECT SUM(amt_vnd) FROM latest
+                                  WHERE processing_status = 'APPROVED'), 0)::numeric(18,2)
+                                  AS total_approved_vnd,
+                        COALESCE((SELECT SUM(amt_vnd) FROM latest
+                                  WHERE processing_status IN (
+                                    'SUBMITTED', 'EXTRACTING', 'READY_FOR_REVIEW'
+                                  )), 0)::numeric(18,2)
+                                  AS total_pending_vnd,
+                        COALESCE((SELECT COUNT(*)::int FROM latest WHERE is_stp), 0)
+                                  AS stp_auto_approved_count,
+                        COALESCE((SELECT COUNT(*)::int FROM latest WHERE has_risk), 0)
+                                  AS risk_flagged_count,
+                        COALESCE((SELECT COUNT(*)::int FROM latest WHERE is_edited), 0)
+                                  AS edited_reviews,
+                        COALESCE((SELECT COUNT(*)::int FROM latest WHERE is_reviewed), 0)
+                                  AS total_reviews,
+                        COALESCE((SELECT jsonb_object_agg(processing_status, cnt)
+                                  FROM by_status), '{}'::jsonb) AS status_counts,
+                        COALESCE((SELECT jsonb_object_agg(category_code, total_vnd::text)
+                                  FROM by_cat), '{}'::jsonb) AS category_totals_vnd
+                    """
+                )
+            ).fetchone()
+        assert row is not None
+        total_rev = int(row["total_reviews"] or 0)
+        edited_rev = int(row["edited_reviews"] or 0)
+        return {
+            "total_cases": int(row["total_cases"] or 0),
+            "total_approved_vnd": str(row["total_approved_vnd"]),
+            "total_pending_vnd": str(row["total_pending_vnd"]),
+            "stp_auto_approved_count": int(row["stp_auto_approved_count"] or 0),
+            "risk_flagged_count": int(row["risk_flagged_count"] or 0),
+            "human_correction_rate": round(edited_rev / total_rev, 4) if total_rev else 0.0,
+            "status_counts": dict(row["status_counts"] or {}),
+            "category_totals_vnd": dict(row["category_totals_vnd"] or {}),
+        }

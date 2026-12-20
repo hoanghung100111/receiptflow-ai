@@ -5,6 +5,8 @@ spatial_y_tolerance_ratio = 0.55
 spatial_max_lines_before_elision = 65
 spatial_elision_head_lines = 25
 spatial_elision_tail_lines = 30
+circuit_breaker_failure_threshold = 5
+circuit_breaker_recovery_seconds = 30.0
 default_currency = "VND"
 
 [paddle_ocr_vl]

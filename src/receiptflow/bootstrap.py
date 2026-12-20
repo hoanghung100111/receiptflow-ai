@@ -230,10 +230,17 @@ def build_application_container(
 
     async def _stop_hooks() -> None:
         stop_event.set()
-        for task in bg_tasks:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+        if bg_tasks:
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*bg_tasks, return_exceptions=True),
+                    timeout=settings.worker.shutdown_grace_seconds,
+                )
+            except TimeoutError:
+                for task in bg_tasks:
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
         await persistence.close()
 
     routers = (

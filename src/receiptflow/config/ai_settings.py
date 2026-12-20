@@ -64,6 +64,8 @@ class PipelinesSettings(BaseModel):
     spatial_max_lines_before_elision: int = Field(default=65, ge=10, le=500)
     spatial_elision_head_lines: int = Field(default=25, ge=5, le=200)
     spatial_elision_tail_lines: int = Field(default=30, ge=5, le=200)
+    circuit_breaker_failure_threshold: int = Field(default=5, ge=1, le=50)
+    circuit_breaker_recovery_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
     default_currency: str = Field(default="VND", min_length=3, max_length=8)
     paddle_ocr_vl: PaddleOcrVlSettings
     unlimited_ocr: UnlimitedOcrSettings
