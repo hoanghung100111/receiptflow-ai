@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { KpiMetricStrip } from '@/components/ui/kpi-metric-strip'
 import {
   Select,
   SelectContent,
@@ -44,6 +45,7 @@ import { PortalSessionSwitcher } from '@/components/layout/portal-session-switch
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { ReviewCaseSheet } from '@/features/shared/review-case-sheet'
+import { InlineCaseInspector } from './inline-case-inspector'
 import { VietQrPayoutDialog } from './vietqr-payout-dialog'
 
 export function FinancePortal() {
@@ -263,52 +265,33 @@ export function FinancePortal() {
           </Card>
         ) : (
           <div className='space-y-6'>
-            <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-              <Card>
-                <CardHeader className='pb-2'>
-                  <CardDescription>Approved Spend (VND)</CardDescription>
-                  <CardTitle className='tabular-nums text-2xl'>
-                    {formatVnd(summary?.total_approved_vnd)}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className='text-xs text-muted-foreground'>
-                  Queued or synced to ERP / Google Sheets
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className='pb-2'>
-                  <CardDescription>Pending Review (VND)</CardDescription>
-                  <CardTitle className='tabular-nums text-2xl'>
-                    {formatVnd(summary?.total_pending_vnd)}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className='text-xs text-muted-foreground'>
-                  Awaiting Finance sign-off
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className='pb-2'>
-                  <CardDescription>STP Auto-Approved</CardDescription>
-                  <CardTitle className='tabular-nums text-2xl'>
-                    {summary?.stp_auto_approved_count ?? 0}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className='text-xs text-muted-foreground'>
-                  Zero-touch policy compliant cases
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className='pb-2'>
-                  <CardDescription>Human Correction Rate</CardDescription>
-                  <CardTitle className='tabular-nums text-2xl'>
-                    {Math.round((summary?.human_correction_rate ?? 0) * 100)}%
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className='text-xs text-muted-foreground'>
-                  Feeds weekly Airflow MLOps Drift Gate
-                </CardContent>
-              </Card>
-            </div>
+            <KpiMetricStrip
+              items={[
+                {
+                  label: 'Approved Spend (VND)',
+                  value: formatVnd(summary?.total_approved_vnd),
+                  subtext: 'Posted to Zero-Sum Ledger & ERP/Sheets',
+                  tone: 'success',
+                },
+                {
+                  label: 'Pending Sign-Off (VND)',
+                  value: formatVnd(summary?.total_pending_vnd),
+                  subtext: `${summary?.status_counts?.READY_FOR_REVIEW ?? 0} cases awaiting Finance review`,
+                  tone: 'warn',
+                },
+                {
+                  label: 'STP Auto-Approved',
+                  value: String(summary?.stp_auto_approved_count ?? 0),
+                  subtext: 'Zero-touch GDT XML & policy compliant',
+                },
+                {
+                  label: 'Human Correction / Risk',
+                  value: `${Math.round((summary?.human_correction_rate ?? 0) * 100)}%`,
+                  subtext: `${summary?.risk_flagged_count ?? 0} risk-flagged · feeds MLOps Drift Gate`,
+                  tone: (summary?.risk_flagged_count ?? 0) > 0 ? 'danger' : 'default',
+                },
+              ]}
+            />
 
             <div className='grid grid-cols-1 gap-6 lg:grid-cols-12'>
               <Card className='lg:col-span-8'>
@@ -317,15 +300,21 @@ export function FinancePortal() {
                     <div>
                       <CardTitle>Unified Approval Inbox ({filteredCases.length})</CardTitle>
                       <CardDescription>
-                        Click any row for Split-Screen SVG OCR Grounding &amp; Audit Trail.
+                        Ramp/Linear Master-Detail Split View — move with J/K, approve with A.
                       </CardDescription>
                     </div>
                     <Tabs value={statusFilter} onValueChange={setStatusFilter}>
                       <TabsList>
-                        <TabsTrigger value='ALL'>All</TabsTrigger>
-                        <TabsTrigger value='READY_FOR_REVIEW'>Ready</TabsTrigger>
-                        <TabsTrigger value='APPROVED'>Approved</TabsTrigger>
-                        <TabsTrigger value='CHANGES_REQUESTED'>Changes</TabsTrigger>
+                        <TabsTrigger value='ALL'>All ({summary?.total_cases ?? cases.length})</TabsTrigger>
+                        <TabsTrigger value='READY_FOR_REVIEW'>
+                          Ready ({summary?.status_counts?.READY_FOR_REVIEW ?? 0})
+                        </TabsTrigger>
+                        <TabsTrigger value='APPROVED'>
+                          Approved ({summary?.status_counts?.APPROVED ?? 0})
+                        </TabsTrigger>
+                        <TabsTrigger value='CHANGES_REQUESTED'>
+                          Changes ({summary?.status_counts?.CHANGES_REQUESTED ?? 0})
+                        </TabsTrigger>
                       </TabsList>
                     </Tabs>
                   </div>
@@ -451,29 +440,37 @@ export function FinancePortal() {
                 </CardContent>
               </Card>
 
-              <Card className='lg:col-span-4'>
-                <CardHeader>
-                  <CardTitle>Spend by Category</CardTitle>
-                  <CardDescription>Aggregated VND across active cases</CardDescription>
-                </CardHeader>
-                <CardContent className='h-72'>
-                  {chartData.length === 0 ? (
-                    <div className='flex h-full items-center justify-center text-sm text-muted-foreground'>
-                      Submit and process receipts to populate category analytics.
-                    </div>
-                  ) : (
-                    <ResponsiveContainer width='100%' height='100%'>
-                      <BarChart data={chartData}>
-                        <XAxis dataKey='name' fontSize={12} />
-                        <YAxis fontSize={12} />
-                        <Tooltip />
-                        <Bar dataKey='amount' fill='#1a1919' radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
+              <div className='lg:col-span-4'>
+                <InlineCaseInspector
+                  caseId={filteredCases[focusedIdx]?.expense_case_id ?? null}
+                  onOpenFullDrawer={(id) => setSelectedCaseId(id)}
+                  onApproved={() => void loadData()}
+                />
+              </div>
             </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Spend by Category</CardTitle>
+                <CardDescription>Aggregated VND across active cases</CardDescription>
+              </CardHeader>
+              <CardContent className='h-60'>
+                {chartData.length === 0 ? (
+                  <div className='flex h-full items-center justify-center text-sm text-muted-foreground'>
+                    Submit and process receipts to populate category analytics.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width='100%' height='100%'>
+                    <BarChart data={chartData}>
+                      <XAxis dataKey='name' fontSize={12} />
+                      <YAxis fontSize={12} />
+                      <Tooltip />
+                      <Bar dataKey='amount' fill='#1a1919' radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </CardContent>
+            </Card>
           </div>
         )}
       </Main>
