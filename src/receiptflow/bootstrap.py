@@ -260,6 +260,7 @@ def build_application_container(
         build_master_data_router(
             authenticator=authenticator,
             master_data_repo=master_data_repo,
+            outbox_repo=persistence,
         ),
         build_accounting_router(authenticator=authenticator, repo=persistence),
     )

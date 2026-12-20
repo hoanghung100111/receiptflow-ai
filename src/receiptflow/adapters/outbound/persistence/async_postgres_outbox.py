@@ -169,6 +169,22 @@ class AsyncPostgresOutboxMixin:
             ).fetchall()
             return tuple(map_pg_outbox(r) for r in rows)
 
+    async def requeue_outbox_event(self, outbox_event_id: str) -> bool:
+        """Reset an outbox event back to PENDING and emit PostgreSQL NOTIFY."""
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            row = await (
+                await cur.execute(
+                    "UPDATE outbox_event SET event_status = 'PENDING', attempt_count = 0, "
+                    "locked_until = NULL, available_at = NOW(), last_error = NULL "
+                    "WHERE outbox_event_id = %s RETURNING outbox_event_id::text",
+                    (outbox_event_id,),
+                )
+            ).fetchone()
+            if row is None:
+                return False
+            await cur.execute("SELECT pg_notify('receiptflow_outbox', %s)", (outbox_event_id,))
+            return True
+
     async def wait_for_outbox_signal(self, timeout_seconds: float) -> None:
         """Await PostgreSQL LISTEN notification on receiptflow_outbox channel."""
         await self._listen_channel_once("receiptflow_outbox", timeout_seconds)

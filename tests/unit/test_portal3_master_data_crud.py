@@ -86,3 +86,54 @@ def test_master_data_department_user_and_policy_upsert_roundtrip(tmp_path: Path)
         assert created_policy.status_code == 200
         assert created_policy.json()["category_code"] == "TRAVEL"
         assert created_policy.json()["required_tier"] == 2
+
+
+def test_admin_outbox_manual_retry_requeues_failed_event(tmp_path: Path) -> None:
+    """ADMIN can requeue a FAILED outbox event back to PENDING; non-admin gets 403."""
+    import asyncio
+
+    from receiptflow.domain.entities import OutboxEvent
+    from receiptflow.domain.enums import OutboxEventType, OutboxStatus
+
+    settings = SettingsLoader(
+        env={
+            "APP_ENV": "dev",
+            "SERVICE_ROLE": "api",
+            "N8N_WEBHOOK_SECRET": "test-hmac-secret-32-bytes-minimum",
+        }
+    ).load()
+    settings = settings.model_copy(
+        update={"storage": settings.storage.model_copy(update={"root_dir": tmp_path / "receipts"})}
+    )
+    container = build_application_container(settings)
+    ev = OutboxEvent(
+        outbox_event_id="out-retry-001",
+        event_type=next(iter(OutboxEventType)),
+        expense_case_id="case-1",
+        submission_version_id="ver-1",
+        idempotency_key="idem-retry-1",
+        payload={"ok": True},
+        event_status=OutboxStatus.FAILED,
+        attempt_count=5,
+        max_attempts=5,
+        available_at="2026-12-20T00:00:00Z",
+        locked_until=None,
+        last_error="Timeout",
+        created_at="2026-12-20T00:00:00Z",
+        dispatched_at=None,
+    )
+    container.persistence.outbox[ev.outbox_event_id] = ev  # type: ignore[union-attr]
+
+    with TestClient(container.http_app) as client:
+        assert (
+            client.post("/v1/admin/outbox/out-retry-001/retry", headers=SUBMITTER_HDR).status_code
+            == 403
+        )
+        assert client.post("/v1/admin/outbox/missing/retry", headers=ADMIN_HDR).status_code == 404
+        ok = client.post("/v1/admin/outbox/out-retry-001/retry", headers=ADMIN_HDR)
+        assert ok.status_code == 200
+        assert ok.json()["event_status"] == "PENDING"
+
+    requeued = asyncio.run(container.persistence.list_recent_outbox_events(limit=10))
+    assert requeued[0].event_status == OutboxStatus.PENDING
+    assert requeued[0].attempt_count == 0

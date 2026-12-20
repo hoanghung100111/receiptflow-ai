@@ -47,6 +47,7 @@ import { ThemeSwitch } from '@/components/theme-switch'
 import { ReviewCaseSheet } from '@/features/shared/review-case-sheet'
 import { DepartmentBudgetsTab } from './department-budgets-tab'
 import { InlineCaseInspector } from './inline-case-inspector'
+import { VendorsCrmTab } from './vendors-crm-tab'
 import { VietQrPayoutDialog } from './vietqr-payout-dialog'
 
 export function FinancePortal() {
@@ -58,7 +59,7 @@ export function FinancePortal() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [compactRows, setCompactRows] = useState(false)
   const [focusedIdx, setFocusedIdx] = useState(0)
-  const [workspaceTab, setWorkspaceTab] = useState<'inbox' | 'budgets' | 'analytics'>('inbox')
+  const [workspaceTab, setWorkspaceTab] = useState<'inbox' | 'vendors' | 'budgets' | 'analytics'>('inbox')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [categoryFilter, setCategoryFilter] = useState('ALL')
   const [tierFilter, setTierFilter] = useState('ALL')
@@ -282,6 +283,7 @@ export function FinancePortal() {
               {(
                 [
                   ['inbox', 'Approval Inbox', summary?.status_counts?.READY_FOR_REVIEW ?? 0],
+                  ['vendors', 'Vendors CRM', null],
                   ['budgets', 'Department Budgets', null],
                   ['analytics', 'Spend Analytics', null],
                 ] as const
@@ -340,7 +342,15 @@ export function FinancePortal() {
               ]}
             />
 
-            {workspaceTab === 'budgets' ? (
+            {workspaceTab === 'vendors' ? (
+              <VendorsCrmTab
+                cases={cases}
+                onFilterCategory={(cat) => {
+                  setCategoryFilter(cat)
+                  setWorkspaceTab('inbox')
+                }}
+              />
+            ) : workspaceTab === 'budgets' ? (
               <DepartmentBudgetsTab summary={summary} isAdmin={actor?.role === 'ADMIN'} />
             ) : workspaceTab === 'analytics' ? (
               <Card>

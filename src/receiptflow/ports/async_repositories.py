@@ -234,5 +234,8 @@ class AsyncOutboxRepositoryPort(Protocol):
     async def list_recent_outbox_events(self, *, limit: int = 50) -> tuple[OutboxEvent, ...]:
         """Return most recent outbox events ordered newest first for Ops console."""
 
+    async def requeue_outbox_event(self, outbox_event_id: str) -> bool:
+        """Reset a FAILED or stuck outbox event back to PENDING for immediate replay."""
+
     async def wait_for_outbox_signal(self, timeout_seconds: float) -> None:
         """Await PostgreSQL LISTEN notification on outbox channel or timeout."""
