@@ -132,6 +132,7 @@ class CloudUnlimitedOcrAdapter:
         temperature: float = 0.0,
         max_retries: int = 2,
         retry_base_delay_seconds: float = 0.5,
+        transcription_prompt: str = "",
         http_client: httpx.Client | None = None,
     ) -> None:
         self._endpoint_url = endpoint_url
@@ -141,6 +142,7 @@ class CloudUnlimitedOcrAdapter:
         self._temperature = temperature
         self._max_retries = max_retries
         self._base_delay = retry_base_delay_seconds
+        self._transcription_prompt = transcription_prompt
         self._client = http_client or httpx.Client(timeout=timeout_seconds)
 
     @property
@@ -173,7 +175,7 @@ class CloudUnlimitedOcrAdapter:
                         {"type": "image_url", "image_url": {"url": data_uri}},
                         {
                             "type": "text",
-                            "text": "Read all text lines on this Vietnamese receipt top to bottom.",
+                            "text": self._transcription_prompt,
                         },
                     ],
                 }

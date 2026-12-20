@@ -35,12 +35,16 @@ class TokenHmacAuthenticatorAdapter:
         n8n_webhook_secret: str | None = None,
         allow_dev_default_tokens: bool = False,
         max_webhook_skew_seconds: int = 300,
+        default_approval_limit_vnd: Decimal = Decimal("500000000"),
     ) -> None:
         self._auth_enabled = auth_enabled
         self._require_hmac = require_n8n_hmac
         self._hmac_secret = n8n_webhook_secret
         self._max_skew = max_webhook_skew_seconds
-        self._token_map = self._parse_tokens(tokens_json, allow_dev_default_tokens)
+        self._default_approval_limit = default_approval_limit_vnd
+        self._token_map = self._parse_tokens(
+            tokens_json, allow_dev_default_tokens, default_approval_limit_vnd
+        )
 
     def authenticate_bearer(self, authorization_header: str | None) -> AuthenticatedActor:
         """Verify Authorization: Bearer <token> returning AuthenticatedActor."""
@@ -105,11 +109,15 @@ class TokenHmacAuthenticatorAdapter:
             raise AuthenticationError("Invalid n8n webhook HMAC signature")
 
     @staticmethod
-    def _parse_tokens(tokens_json: str, allow_dev_defaults: bool) -> dict[str, AuthenticatedActor]:
+    def _parse_tokens(
+        tokens_json: str,
+        allow_dev_defaults: bool,
+        default_approval_limit_vnd: Decimal,
+    ) -> dict[str, AuthenticatedActor]:
         parsed = json.loads(tokens_json) if tokens_json.strip() else {}
         mapping: dict[str, AuthenticatedActor] = {}
         for token, info in parsed.items():
-            limit_raw = info.get("approval_limit_vnd", "500000000")
+            limit_raw = info.get("approval_limit_vnd", str(default_approval_limit_vnd))
             mapping[str(token)] = AuthenticatedActor(
                 user_id=str(info["user_id"]),
                 role=UserRole(str(info["role"])),

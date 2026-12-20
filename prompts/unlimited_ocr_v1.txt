@@ -1,0 +1,1 @@
+Read all text lines on this Vietnamese receipt top to bottom.

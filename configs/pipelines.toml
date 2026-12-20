@@ -2,6 +2,9 @@
 
 active_pipeline = "A_paddle_vl_llm"
 spatial_y_tolerance_ratio = 0.55
+spatial_max_lines_before_elision = 65
+spatial_elision_head_lines = 25
+spatial_elision_tail_lines = 30
 default_currency = "VND"
 
 [paddle_ocr_vl]

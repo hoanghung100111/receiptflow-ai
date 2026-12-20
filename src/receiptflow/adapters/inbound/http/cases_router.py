@@ -47,6 +47,9 @@ def build_cases_router(
     submit_limit_per_min: int,
     review_limit_per_min: int,
     max_upload_bytes: int = 10_485_760,
+    upload_chunk_bytes: int = 65536,
+    media_cache_max_age_seconds: int = 86400,
+    presign_ttl_seconds: int = 300,
     s3_presigner: S3SigV4Presigner | None = None,
 ) -> APIRouter:
     """Create non-blocking FastAPI router exposing /v1/cases, /v1/reports, /v1/uploads."""
@@ -63,7 +66,7 @@ def build_cases_router(
             raise ValidationDomainError("Presigned object storage is not configured on this node")
         safe_name = re.sub(r"[^A-Za-z0-9_.\-]", "_", body.filename)[-80:]
         key = f"uploads/{generate_uuid7()}_{safe_name}"
-        signed = s3_presigner.presign_put(key, expires_in_seconds=300)
+        signed = s3_presigner.presign_put(key, expires_in_seconds=presign_ttl_seconds)
         return {
             "upload_url": signed.url,
             "method": signed.method,
@@ -106,7 +109,7 @@ def build_cases_router(
         actor = authenticator.authenticate_bearer(authorization)
         rate_limiter.check_quota(f"submit:{actor.user_id}", submit_limit_per_min)
         raw_bytes = await read_bounded_upload_chunks(
-            _iter_upload_chunks(file), max_bytes=max_upload_bytes
+            _iter_upload_chunks(file, chunk_size=upload_chunk_bytes), max_bytes=max_upload_bytes
         )
         snapshot = await submission_port.submit_new_case(
             actor=actor,
@@ -170,7 +173,7 @@ def build_cases_router(
             content=img_bytes,
             media_type=mime,
             headers={
-                "Cache-Control": "private, max-age=86400, immutable",
+                "Cache-Control": f"private, max-age={media_cache_max_age_seconds}, immutable",
                 "ETag": f'"{matched.image_sha256[:16]}"',
             },
         )
@@ -184,7 +187,7 @@ def build_cases_router(
         actor = authenticator.authenticate_bearer(authorization)
         rate_limiter.check_quota(f"submit:{actor.user_id}", submit_limit_per_min)
         raw_bytes = await read_bounded_upload_chunks(
-            _iter_upload_chunks(file), max_bytes=max_upload_bytes
+            _iter_upload_chunks(file, chunk_size=upload_chunk_bytes), max_bytes=max_upload_bytes
         )
         snapshot = await submission_port.resubmit_version(
             actor=actor,

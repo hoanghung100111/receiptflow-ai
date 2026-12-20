@@ -18,12 +18,6 @@ _PLAIN_INT_RE = re.compile(r"^\d+$")
 _SHORTHAND_RE = re.compile(
     r"^(\d+(?:[.,]\d+)?)\s*([a-zA-Zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+)$"
 )
-_MILLION_SUFFIXES: frozenset[str] = frozenset({"tr", "triệu", "trieu", "m"})
-_DEFAULT_FX_TO_VND: dict[str, Decimal] = {
-    "VND": Decimal("1"),
-    "MYR": Decimal("5700"),
-    "USD": Decimal("25400"),
-}
 
 _DATETIME_PATTERNS: tuple[tuple[str, bool], ...] = (
     ("%Y-%m-%dT%H:%M:%S", True),
@@ -80,7 +74,7 @@ class ReceiptFieldNormalizer:
             multiplier: Decimal | None = None
             if suffix in self._lexicon.shorthand_thousand_suffixes:
                 multiplier = Decimal("1000")
-            elif suffix in _MILLION_SUFFIXES:
+            elif suffix in self._lexicon.shorthand_million_suffixes:
                 multiplier = Decimal("1000000")
             if multiplier is not None:
                 try:
@@ -200,7 +194,7 @@ class ReceiptFieldNormalizer:
     ) -> tuple[Decimal, Decimal | None]:
         """Resolve exchange rate to VND paired with converted base VND amount."""
         curr = (currency or self._default_currency or "VND").upper()
-        table = dict(_DEFAULT_FX_TO_VND)
+        table = {k.upper(): Decimal(v) for k, v in self._lexicon.fx_rates_to_vnd.items()}
         if fx_rates:
             table.update({k.upper(): v for k, v in fx_rates.items()})
         rate = table.get(curr, Decimal("1"))

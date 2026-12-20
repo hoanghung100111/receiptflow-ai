@@ -2,6 +2,10 @@
 
 currency_aliases = { "rm" = "MYR", "myr" = "MYR", "đ" = "VND", "d" = "VND", "vnd" = "VND", "vnđ" = "VND", "đồng" = "VND", "usd" = "USD", "$" = "USD" }
 shorthand_thousand_suffixes = ["k", "nghin", "nghìn", "ngan", "ngàn"]
+shorthand_million_suffixes = ["tr", "triệu", "trieu", "m"]
+fx_rates_to_vnd = { "VND" = "1", "MYR" = "5700", "USD" = "25400" }
+arithmetic_tolerance_vnd = "1"
+arithmetic_tolerance_decimal = "0.05"
 
 total_line_keywords = [
   "tổng thanh toán",

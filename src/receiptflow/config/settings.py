@@ -5,6 +5,43 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from receiptflow.config.ai_settings import (
+    CloudModelEndpointSettings,
+    DataOpsSettings,
+    MlOpsGateSettings,
+    NormalizationLexiconSettings,
+    OpsSettings,
+    PaddleOcrVlSettings,
+    PipelinesSettings,
+    ResponseTemplatesSettings,
+    SloSettings,
+    UnlimitedOcrSettings,
+)
+
+__all__ = [
+    "AppSettings",
+    "AutomationSettings",
+    "CloudModelEndpointSettings",
+    "DataOpsSettings",
+    "DatabaseSettings",
+    "EnvironmentName",
+    "MlOpsGateSettings",
+    "NormalizationLexiconSettings",
+    "OpsSettings",
+    "PaddleOcrVlSettings",
+    "PipelinesSettings",
+    "ResourcePathsSettings",
+    "ResponseTemplatesSettings",
+    "RuntimeMetaSettings",
+    "SecuritySettings",
+    "ServerSettings",
+    "ServiceRole",
+    "SloSettings",
+    "StorageSettings",
+    "UnlimitedOcrSettings",
+    "WorkerSettings",
+]
+
 EnvironmentName = Literal["dev", "staging", "production"]
 ServiceRole = Literal["unified", "api", "worker", "worker-extraction", "worker-outbox"]
 
@@ -20,13 +57,18 @@ class RuntimeMetaSettings(BaseModel):
 
 
 class ServerSettings(BaseModel):
-    """HTTP server binding parameters."""
+    """HTTP server binding, upload chunking, RFC 9457 error URI parameters."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     cors_origins: tuple[str, ...] = ()
     max_upload_bytes: int = Field(default=10485760, ge=1024, le=52428800)
+    upload_chunk_bytes: int = Field(default=65536, ge=4096, le=1048576)
+    media_cache_max_age_seconds: int = Field(default=86400, ge=0, le=31536000)
+    presign_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    problem_type_base_uri: str = Field(default="https://receiptflow.internal/errors", min_length=1)
+    rate_limit_retry_after_seconds: int = Field(default=60, ge=1, le=3600)
     allowed_mime_types: tuple[str, ...] = ("image/jpeg", "image/png", "image/webp")
 
 
@@ -42,6 +84,8 @@ class SecuritySettings(BaseModel):
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
     require_n8n_hmac: bool = True
     n8n_webhook_secret: str | None = None
+    max_webhook_skew_seconds: int = Field(default=300, ge=30, le=3600)
+    default_approval_limit_vnd: int = Field(default=500000000, ge=0)
 
     @model_validator(mode="after")
     def validate_hmac_secret(self) -> "SecuritySettings":
@@ -78,6 +122,8 @@ class StorageSettings(BaseModel):
     backend: Literal["local", "s3"] = "local"
     root_dir: Path
     max_image_side_px: int = Field(default=1600, ge=256, le=4096)
+    max_image_pixels: int = Field(default=36_000_000, ge=1_000_000, le=200_000_000)
+    max_pdf_pages: int = Field(default=3, ge=1, le=20)
     jpeg_quality: int = Field(default=88, ge=50, le=100)
     min_sharpness_score: float = Field(default=45.0, ge=0.0)
     s3_endpoint_url: str | None = None
@@ -103,6 +149,9 @@ class WorkerSettings(BaseModel):
     auto_approve_enabled: bool = False
     auto_approve_limit_vnd: int = Field(default=200000, ge=0)
     tier1_approval_limit_vnd: int = Field(default=5000000, ge=0)
+    extraction_heartbeat_path: Path = Path("/tmp/receiptflow_worker_extraction.json")
+    outbox_heartbeat_path: Path = Path("/tmp/receiptflow_worker_outbox.json")
+    healthcheck_max_age_seconds: float = Field(default=35.0, gt=1.0, le=600.0)
 
 
 class AutomationSettings(BaseModel):
@@ -113,6 +162,9 @@ class AutomationSettings(BaseModel):
     change_request_webhook_url: str = Field(min_length=1)
     timeout_seconds: float = Field(default=10.0, gt=0.0, le=120.0)
     max_retries: int = Field(default=2, ge=0, le=5)
+    google_sheets_api_base_url: str = Field(
+        default="https://sheets.googleapis.com/v4/spreadsheets", min_length=1
+    )
     google_sheets_spreadsheet_id: str | None = None
     google_sheets_sheet_name: str = "Expenses"
     google_sheets_access_token: str | None = None
@@ -127,144 +179,6 @@ class ResourcePathsSettings(BaseModel):
     sql_dir: Path
     manifest_path: Path
     golden_eval_path: Path
-
-
-class PaddleOcrVlSettings(BaseModel):
-    """Cloud PaddleOCR-VL document layout parsing parameters."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    endpoint_url: str = Field(min_length=1)
-    model: str = Field(min_length=1)
-    api_key: str | None = None
-    timeout_seconds: float = Field(default=20.0, gt=0.0, le=180.0)
-    max_retries: int = Field(default=2, ge=0, le=5)
-    retry_base_delay_seconds: float = Field(default=0.5, gt=0.0, le=10.0)
-    use_doc_orientation_classify: bool = True
-    use_doc_unwarping: bool = True
-    use_chart_recognition: bool = False
-    use_formula_recognition: bool = False
-
-
-class UnlimitedOcrSettings(BaseModel):
-    """Cloud Baidu Unlimited-OCR multimodal transcription parameters."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    endpoint_url: str = Field(min_length=1)
-    model: str = Field(min_length=1)
-    api_key: str | None = None
-    timeout_seconds: float = Field(default=25.0, gt=0.0, le=180.0)
-    max_output_tokens: int = Field(default=4096, ge=256, le=32768)
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    max_retries: int = Field(default=2, ge=0, le=5)
-    retry_base_delay_seconds: float = Field(default=0.5, gt=0.0, le=10.0)
-
-
-class CloudModelEndpointSettings(BaseModel):
-    """Cloud LLM or VLM structured extraction endpoint parameters."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    endpoint_url: str = Field(min_length=1)
-    model: str = Field(min_length=1)
-    api_key: str | None = None
-    timeout_seconds: float = Field(default=15.0, gt=0.0, le=180.0)
-    max_output_tokens: int = Field(default=512, ge=64, le=8192)
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    max_pixels: int = Field(default=1290240, ge=65536, le=16777216)
-    max_retries: int = Field(default=2, ge=0, le=5)
-    retry_base_delay_seconds: float = Field(default=0.5, gt=0.0, le=10.0)
-    seed: int = 42
-    cost_per_1k_input_tokens_usd: float = Field(default=0.00015, ge=0.0)
-    cost_per_1k_output_tokens_usd: float = Field(default=0.00060, ge=0.0)
-
-
-class PipelinesSettings(BaseModel):
-    """Combined settings for comparative AI Pipelines A, B, C."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    active_pipeline: Literal["A_paddle_vl_llm", "B_direct_vlm", "C_unlimited_ocr_llm"] = (
-        "A_paddle_vl_llm"
-    )
-    spatial_y_tolerance_ratio: float = Field(default=0.55, gt=0.05, le=2.0)
-    default_currency: str = Field(default="VND", min_length=3, max_length=8)
-    paddle_ocr_vl: PaddleOcrVlSettings
-    unlimited_ocr: UnlimitedOcrSettings
-    llm_extractor: CloudModelEndpointSettings
-    direct_vlm: CloudModelEndpointSettings
-
-
-class NormalizationLexiconSettings(BaseModel):
-    """Externalized Vietnamese receipt normalization keywords."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    currency_aliases: dict[str, str]
-    shorthand_thousand_suffixes: tuple[str, ...]
-    total_line_keywords: tuple[str, ...]
-    subtotal_keywords: tuple[str, ...]
-    discount_keywords: tuple[str, ...]
-    tax_keywords: tuple[str, ...]
-    non_total_cash_keywords: tuple[str, ...]
-    seller_prefix_stopwords: tuple[str, ...]
-
-
-class DataOpsSettings(BaseModel):
-    """Dataset manifest governance thresholds."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    min_manifest_records: int = Field(default=1, ge=1)
-    require_unique_ids: bool = True
-    require_group_split_disjoint: bool = True
-    allowed_splits: tuple[str, ...] = ("dev", "val", "test", "workflow")
-    enforce_external_api_gate: bool = True
-
-
-class MlOpsGateSettings(BaseModel):
-    """Multi-metric receipt extraction promotion gate thresholds."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    max_seller_cer: float = Field(default=0.18, ge=0.0, le=1.0)
-    min_seller_exact_match: float = Field(default=0.80, ge=0.0, le=1.0)
-    min_timestamp_exact_match: float = Field(default=0.85, ge=0.0, le=1.0)
-    min_total_cost_exact_match: float = Field(default=0.90, ge=0.0, le=1.0)
-    min_document_exact_match: float = Field(default=0.75, ge=0.0, le=1.0)
-    max_failure_ratio: float = Field(default=0.05, ge=0.0, le=1.0)
-    max_extraction_p95_ms: float = Field(default=15000.0, gt=0.0)
-    bootstrap_resamples: int = Field(default=200, ge=10, le=5000)
-    random_seed: int = 42
-
-
-class SloSettings(BaseModel):
-    """Multi-window SRE burn-rate plus receipt drift alerting thresholds."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    availability_target: float = Field(default=0.99, gt=0.0, lt=1.0)
-    latency_target: float = Field(default=0.95, gt=0.0, lt=1.0)
-    latency_threshold_ms: float = Field(default=8000.0, gt=0.0)
-    long_window_seconds: int = Field(default=3600, ge=60)
-    short_window_seconds: int = Field(default=300, ge=10)
-    page_burn_rate: float = Field(default=14.4, gt=0.0)
-    ticket_burn_rate: float = Field(default=3.0, gt=0.0)
-    max_human_correction_drift_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
-    max_ambiguous_amount_ratio: float = Field(default=0.30, ge=0.0, le=1.0)
-    max_sync_failure_ratio: float = Field(default=0.10, ge=0.0, le=1.0)
-    minimum_events_for_alert: int = Field(default=5, ge=1)
-
-
-class OpsSettings(BaseModel):
-    """Combined DataOps, MLOps gate, SRE/AIOps settings."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    dataops: DataOpsSettings = Field(default_factory=DataOpsSettings)
-    mlops_gate: MlOpsGateSettings = Field(default_factory=MlOpsGateSettings)
-    slo: SloSettings = Field(default_factory=SloSettings)
-
-
-class ResponseTemplatesSettings(BaseModel):
-    """Externalized Vietnamese workflow message templates."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    default_change_request_template: str = Field(min_length=1)
-    manual_fallback_notice: str = Field(min_length=1)
-    duplicate_warning_notice: str = Field(min_length=1)
 
 
 class AppSettings(BaseModel):

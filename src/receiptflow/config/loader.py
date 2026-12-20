@@ -60,6 +60,7 @@ class SettingsLoader:
         prompts = {
             "extract_spatial_ocr": self._read_text(prompts_dir / "extract_spatial_ocr_v1.txt"),
             "extract_direct_vlm": self._read_text(prompts_dir / "extract_direct_vlm_v1.txt"),
+            "unlimited_ocr": self._read_text(prompts_dir / "unlimited_ocr_v1.txt"),
         }
 
         config_digest = self._compute_config_digest(app_cfg, pipelines_cfg, ops_cfg, lexicon_cfg)

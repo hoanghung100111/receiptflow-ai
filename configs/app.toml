@@ -11,6 +11,11 @@ host = "0.0.0.0"
 port = 8000
 cors_origins = ["http://localhost:3000", "http://localhost:8000"]
 max_upload_bytes = 10485760
+upload_chunk_bytes = 65536
+media_cache_max_age_seconds = 86400
+presign_ttl_seconds = 300
+problem_type_base_uri = "https://receiptflow.internal/errors"
+rate_limit_retry_after_seconds = 60
 allowed_mime_types = [
   "image/jpeg",
   "image/png",
@@ -29,6 +34,8 @@ submit_rate_limit_per_minute = 30
 review_rate_limit_per_minute = 60
 rate_limit_window_seconds = 60
 require_n8n_hmac = true
+max_webhook_skew_seconds = 300
+default_approval_limit_vnd = 500000000
 
 [database]
 backend = "memory"
@@ -40,6 +47,8 @@ pool_max_size = 10
 backend = "local"
 root_dir = "storage/receipts"
 max_image_side_px = 1600
+max_image_pixels = 36000000
+max_pdf_pages = 3
 jpeg_quality = 88
 min_sharpness_score = 45.0
 
@@ -56,12 +65,16 @@ max_outbox_attempts = 5
 auto_approve_enabled = false
 auto_approve_limit_vnd = 200000
 tier1_approval_limit_vnd = 5000000
+extraction_heartbeat_path = "/tmp/receiptflow_worker_extraction.json"
+outbox_heartbeat_path = "/tmp/receiptflow_worker_outbox.json"
+healthcheck_max_age_seconds = 35.0
 
 [automation]
 approved_sync_webhook_url = "http://localhost:5678/webhook/receiptflow-sync"
 change_request_webhook_url = "http://localhost:5678/webhook/receiptflow-request-changes"
 timeout_seconds = 10.0
 max_retries = 2
+google_sheets_api_base_url = "https://sheets.googleapis.com/v4/spreadsheets"
 
 [paths]
 web_dir = "web"

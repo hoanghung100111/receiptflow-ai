@@ -31,6 +31,8 @@ def create_http_app(
     web_dir: Path | None = None,
     on_startup: LifecycleHook | None = None,
     on_shutdown: LifecycleHook | None = None,
+    problem_type_base_uri: str = "https://receiptflow.internal/errors",
+    rate_limit_retry_after_seconds: int = 60,
 ) -> FastAPI:
     """Construct configured FastAPI instance with ORJSONResponse without global state."""
 
@@ -57,7 +59,11 @@ def create_http_app(
             allow_headers=["*"],
         )
 
-    register_middleware_and_handlers(app)
+    register_middleware_and_handlers(
+        app,
+        problem_type_base_uri=problem_type_base_uri,
+        rate_limit_retry_after_seconds=rate_limit_retry_after_seconds,
+    )
     for router in routers:
         app.include_router(router)
 

@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import json
-import os
 import signal
 import sys
 import time
@@ -88,14 +87,16 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_healthcheck(role: str, max_age_seconds: float) -> int:
+def _run_healthcheck(
+    role: str,
+    max_age_seconds: float,
+    *,
+    extraction_heartbeat_path: Path,
+    outbox_heartbeat_path: Path,
+    port: int,
+) -> int:
     if role in ("worker", "worker-extraction", "worker-outbox"):
-        hb_name = (
-            "receiptflow_worker_outbox.json"
-            if role == "worker-outbox"
-            else "receiptflow_worker_extraction.json"
-        )
-        hb_path = Path("/tmp") / hb_name
+        hb_path = outbox_heartbeat_path if role == "worker-outbox" else extraction_heartbeat_path
         if not hb_path.is_file():
             return 1
         try:
@@ -105,7 +106,6 @@ def _run_healthcheck(role: str, max_age_seconds: float) -> int:
         except Exception:
             return 1
 
-    port = os.environ.get("PORT", "8000")
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/live", timeout=3) as resp:
             return 0 if resp.status == 200 else 1
@@ -165,11 +165,17 @@ async def _run_async_workers(container: ApplicationContainer, mode: str, once: b
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments executing requested ReceiptFlow AI command."""
     args = _build_parser().parse_args(argv)
-    if args.command == "healthcheck":
-        role = args.role or os.environ.get("SERVICE_ROLE", "unified")
-        return _run_healthcheck(role, float(args.max_age_seconds))
-
     settings = SettingsLoader().load()
+    if args.command == "healthcheck":
+        role = args.role or settings.app.service_role
+        return _run_healthcheck(
+            role,
+            float(args.max_age_seconds),
+            extraction_heartbeat_path=settings.worker.extraction_heartbeat_path,
+            outbox_heartbeat_path=settings.worker.outbox_heartbeat_path,
+            port=settings.server.port,
+        )
+
     configure_logging(settings.app.log_level)
 
     if args.command == "dataops-audit":
