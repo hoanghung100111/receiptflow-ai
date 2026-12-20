@@ -111,7 +111,7 @@ class AsyncPostgresWriteMixin:
                 SET job_status = %s, locked_until = NULL, locked_by = NULL, updated_at = %s
                 WHERE job_id = %s
                   AND lease_epoch = %s
-                  AND (locked_by = %s OR %s IS NULL)
+                  AND (locked_by = %s OR %s::text IS NULL)
                 """,
                 (
                     JobStatus.SUCCEEDED.value,
