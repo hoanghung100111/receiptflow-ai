@@ -40,7 +40,7 @@ async def _verify_v2_repository_contract(repo: Any) -> None:
     await repo.create_expense_report(
         ExpenseReport(
             expense_report_id=report_id,
-            report_code=f"REP-{report_id[:8]}",
+            report_code=f"REP-{report_id[-8:]}",
             submitter_user_id=submitter_id,
             title="Công tác TP.HCM T12",
             advance_amount_vnd=Decimal("5000000"),
@@ -60,7 +60,7 @@ async def _verify_v2_repository_contract(repo: Any) -> None:
 
     case1 = ExpenseCase.create_new(
         expense_case_id=case1_id,
-        case_code=f"EXP-{case1_id[:8]}",
+        case_code=f"EXP-{case1_id[-8:]}",
         submitter_user_id=submitter_id,
         purpose="Khách sạn",
         description="Đêm 1",
@@ -201,7 +201,7 @@ async def _verify_v2_repository_contract(repo: Any) -> None:
     case2_id = generate_uuid7()
     case2 = ExpenseCase.create_new(
         expense_case_id=case2_id,
-        case_code=f"EXP-{case2_id[:8]}",
+        case_code=f"EXP-{case2_id[-8:]}",
         submitter_user_id=submitter_id,
         purpose="Taxi",
         description="Sân bay",
