@@ -12,18 +12,9 @@
     "plugin.name": "pgoutput",
     "slot.name": "receiptflow_cdc_slot",
     "publication.autocreate.mode": "filtered",
-    "table.include.list": "public.expense_case,public.review_decision,public.extraction_run,public.outbox_event,public.sync_record",
+    "table.include.list": "public.expense_case,public.review_decision,public.extraction_run,public.sync_record,public.ledger_journal,public.ledger_entry",
     "tombstones.on.delete": "false",
     "decimal.handling.mode": "string",
-    "time.precision.mode": "iso_string",
-    "transforms": "outbox",
-    "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
-    "transforms.outbox.table.field.event.id": "outbox_event_id",
-    "transforms.outbox.table.field.event.key": "expense_case_id",
-    "transforms.outbox.table.field.event.type": "event_type",
-    "transforms.outbox.table.field.event.payload": "payload_json",
-    "transforms.outbox.route.by.field": "event_type",
-    "transforms.outbox.route.topic.replacement": "events.receiptflow.${routedByValue}",
-    "transforms.outbox.table.expand.json.payload": "true"
+    "time.precision.mode": "iso_string"
   }
 }

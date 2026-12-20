@@ -99,6 +99,7 @@ def build_persistence(
         assert settings.database.database_url is not None
         return AsyncPostgresPersistenceAdapter(
             dsn=settings.database.database_url,
+            read_dsn=settings.database.read_database_url,
             direct_dsn=settings.database.direct_database_url,
             migrations_dir=settings.paths.sql_dir,
             min_size=settings.database.pool_min_size,

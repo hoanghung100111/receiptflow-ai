@@ -94,6 +94,7 @@ services:
       APP_ENV: production
       SERVICE_ROLE: api
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}}
       DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       API_AUTH_TOKENS_JSON: ${API_AUTH_TOKENS_JSON:?API_AUTH_TOKENS_JSON required}
       N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:?N8N_WEBHOOK_SECRET required}
@@ -109,6 +110,7 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       VLM_API_KEY: ${VLM_API_KEY:-}
     deploy:
+      replicas: 2
       resources:
         limits:
           cpus: "1.0"
@@ -125,6 +127,7 @@ services:
       APP_ENV: production
       SERVICE_ROLE: worker-extraction
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}}
       DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:?N8N_WEBHOOK_SECRET required}
       PADDLE_OCR_VL_API_KEY: ${PADDLE_OCR_VL_API_KEY:-}
@@ -132,6 +135,7 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       VLM_API_KEY: ${VLM_API_KEY:-}
     deploy:
+      replicas: 2
       resources:
         limits:
           cpus: "1.0"
@@ -148,6 +152,7 @@ services:
       APP_ENV: production
       SERVICE_ROLE: worker-outbox
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}}
       DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:?N8N_WEBHOOK_SECRET required}
       N8N_APPROVED_SYNC_WEBHOOK_URL: ${N8N_APPROVED_SYNC_WEBHOOK_URL:-http://n8n:5678/webhook/receiptflow-sync}

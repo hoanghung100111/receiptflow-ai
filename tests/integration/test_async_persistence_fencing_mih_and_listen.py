@@ -319,5 +319,19 @@ async def test_postgres16_async_repository_satisfies_v2_fencing_mih_and_cursor_c
                         "VALUES (%s, %s, %s, 185000.00, 0), (%s, %s, %s, 0, 100000.00)",
                         (generate_uuid7(), j_bad, acct_exp, generate_uuid7(), j_bad, acct_bud),
                     )
+
+            async with conn.cursor() as cur:
+                xid_row = await (
+                    await cur.execute("SELECT xid_age FROM v_dba_xid_wraparound_risk")
+                ).fetchone()
+                assert xid_row is not None and int(xid_row["xid_age"]) >= 0
+                bloat_rows = await (
+                    await cur.execute("SELECT table_name FROM v_dba_table_bloat_and_vacuum LIMIT 5")
+                ).fetchall()
+                assert isinstance(bloat_rows, list)
+                idx_rows = await (
+                    await cur.execute("SELECT index_name FROM v_dba_index_usage LIMIT 5")
+                ).fetchall()
+                assert isinstance(idx_rows, list)
     finally:
         await pg.close()
