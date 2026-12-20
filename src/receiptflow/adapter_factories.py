@@ -2,6 +2,7 @@
 
 import logging
 import sys
+from decimal import Decimal
 
 from receiptflow.adapters.outbound.ai_cloud.circuit_breaker import ProviderCircuitBreaker
 from receiptflow.adapters.outbound.ai_cloud.cloud_llm_vlm_adapters import (
@@ -24,10 +25,16 @@ from receiptflow.adapters.outbound.persistence.async_memory_repository import (
 from receiptflow.adapters.outbound.persistence.async_postgres_repository import (
     AsyncPostgresPersistenceAdapter,
 )
+from receiptflow.adapters.outbound.sinks.chat_notifier import (
+    ChatNotificationAdapter,
+    CompositeSyncSinkAdapter,
+)
 from receiptflow.adapters.outbound.sinks.direct_google_sheets import (
     DirectGoogleSheetsSyncAdapter,
 )
 from receiptflow.adapters.outbound.storage.s3_sigv4_storage import S3SigV4Presigner
+from receiptflow.adapters.security.oidc_authenticator import OidcCompositeAuthenticatorAdapter
+from receiptflow.adapters.security.token_authenticator import TokenHmacAuthenticatorAdapter
 from receiptflow.config.settings import AppSettings
 from receiptflow.domain.spatial_layout import SpatialLayoutBuilder
 from receiptflow.domain.value_objects import NormalizationLexicon
@@ -110,22 +117,31 @@ def build_persistence(
 
 
 def build_sync_sink(settings: AppSettings) -> AsyncSyncSinkPort:
-    """Select DirectGoogleSheetsSyncAdapter when configured, else optional HttpN8nWebhookAdapter."""
+    """Select DirectGoogleSheetsSyncAdapter or HttpN8nWebhookAdapter with optional Chat alerts."""
     auto = settings.automation
     if auto.google_sheets_spreadsheet_id and auto.google_sheets_access_token:
-        return DirectGoogleSheetsSyncAdapter(
+        primary: AsyncSyncSinkPort = DirectGoogleSheetsSyncAdapter(
             spreadsheet_id=auto.google_sheets_spreadsheet_id,
             sheet_name=auto.google_sheets_sheet_name,
             access_token=auto.google_sheets_access_token,
             timeout_seconds=auto.timeout_seconds,
             api_base_url=auto.google_sheets_api_base_url,
         )
-    return HttpN8nWebhookAdapter(
-        approved_sync_url=auto.approved_sync_webhook_url,
-        change_request_url=auto.change_request_webhook_url,
-        webhook_secret=settings.security.n8n_webhook_secret,
-        timeout_seconds=auto.timeout_seconds,
-    )
+    else:
+        primary = HttpN8nWebhookAdapter(
+            approved_sync_url=auto.approved_sync_webhook_url,
+            change_request_url=auto.change_request_webhook_url,
+            webhook_secret=settings.security.n8n_webhook_secret,
+            timeout_seconds=auto.timeout_seconds,
+        )
+    if auto.chat_provider != "none" and auto.chat_notification_webhook_url.strip():
+        notifier = ChatNotificationAdapter(
+            provider=auto.chat_provider,
+            webhook_url=auto.chat_notification_webhook_url,
+            public_portal_url=auto.public_portal_url,
+        )
+        return CompositeSyncSinkAdapter(primary=primary, notifier=notifier)
+    return primary
 
 
 def build_s3_presigner(settings: AppSettings) -> S3SigV4Presigner | None:
@@ -149,6 +165,30 @@ def configure_logging(level: str = "INFO") -> None:
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
         stream=sys.stdout,
         force=True,
+    )
+
+
+def build_authenticator(settings: AppSettings) -> OidcCompositeAuthenticatorAdapter:
+    """Assemble OIDC/SSO authenticator wrapped over static Token/HMAC authenticator."""
+    base_auth = TokenHmacAuthenticatorAdapter(
+        auth_enabled=settings.security.auth_enabled,
+        tokens_json=settings.security.api_auth_tokens_json,
+        require_n8n_hmac=settings.security.require_n8n_hmac,
+        n8n_webhook_secret=settings.security.n8n_webhook_secret,
+        allow_dev_default_tokens=(settings.app.environment == "dev"),
+        max_webhook_skew_seconds=settings.security.max_webhook_skew_seconds,
+        default_approval_limit_vnd=Decimal(settings.security.default_approval_limit_vnd),
+    )
+    return OidcCompositeAuthenticatorAdapter(
+        fallback=base_auth,
+        oidc_enabled=settings.security.oidc_enabled,
+        issuer=settings.security.oidc_issuer,
+        audience=settings.security.oidc_audience,
+        userinfo_url=settings.security.oidc_userinfo_url,
+        jwt_hs256_secret=settings.security.oidc_jwt_hs256_secret,
+        admin_groups=settings.security.oidc_admin_groups,
+        reviewer_groups=settings.security.oidc_reviewer_groups,
+        default_approval_limit_vnd=Decimal(settings.security.default_approval_limit_vnd),
     )
 
 

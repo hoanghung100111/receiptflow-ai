@@ -9,6 +9,7 @@ from decimal import Decimal
 from fastapi import FastAPI
 
 from receiptflow.adapter_factories import (
+    build_authenticator,
     build_lexicon,
     build_persistence,
     build_pipeline_adapter,
@@ -44,7 +45,6 @@ from receiptflow.adapters.outbound.storage.local_receipt_storage import (
 from receiptflow.adapters.security.sliding_window_rate_limiter import (
     SlidingWindowRateLimiterAdapter,
 )
-from receiptflow.adapters.security.token_authenticator import TokenHmacAuthenticatorAdapter
 from receiptflow.application.async_dispatch_outbox import AsyncSyncWorkflowUseCase
 from receiptflow.application.async_process_extraction import AsyncProcessExtractionUseCase
 from receiptflow.application.async_review_receipt import AsyncReviewReceiptUseCase
@@ -135,6 +135,9 @@ def build_application_container(
             auto_approve_enabled=settings.worker.auto_approve_enabled,
             auto_approve_limit_vnd=Decimal(settings.worker.auto_approve_limit_vnd),
             tier1_approval_limit_vnd=Decimal(settings.worker.tier1_approval_limit_vnd),
+            prespend_budget_tolerance_ratio=Decimal(
+                str(settings.worker.prespend_budget_tolerance_ratio)
+            ),
         )
     )
     aggregator = TelemetryAggregator(
@@ -197,15 +200,7 @@ def build_application_container(
     )
     worker_bridge = SyncWorkerBridge(extraction_worker, outbox_worker)
 
-    authenticator = TokenHmacAuthenticatorAdapter(
-        auth_enabled=settings.security.auth_enabled,
-        tokens_json=settings.security.api_auth_tokens_json,
-        require_n8n_hmac=settings.security.require_n8n_hmac,
-        n8n_webhook_secret=settings.security.n8n_webhook_secret,
-        allow_dev_default_tokens=(settings.app.environment == "dev"),
-        max_webhook_skew_seconds=settings.security.max_webhook_skew_seconds,
-        default_approval_limit_vnd=Decimal(settings.security.default_approval_limit_vnd),
-    )
+    authenticator = build_authenticator(settings)
     rate_limiter = SlidingWindowRateLimiterAdapter(
         enabled=settings.security.rate_limit_enabled,
         window_seconds=settings.security.rate_limit_window_seconds,

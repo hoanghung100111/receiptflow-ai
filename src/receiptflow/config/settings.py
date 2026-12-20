@@ -86,6 +86,14 @@ class SecuritySettings(BaseModel):
     n8n_webhook_secret: str | None = None
     max_webhook_skew_seconds: int = Field(default=300, ge=30, le=3600)
     default_approval_limit_vnd: int = Field(default=500000000, ge=0)
+    oidc_enabled: bool = False
+    oidc_issuer: str = ""
+    oidc_audience: str = ""
+    oidc_userinfo_url: str = ""
+    oidc_jwt_hs256_secret: str | None = None
+    oidc_admin_groups: tuple[str, ...] = ("receiptflow-admins",)
+    oidc_reviewer_groups: tuple[str, ...] = ("receiptflow-finance",)
+    oidc_default_role: Literal["SUBMITTER", "REVIEWER", "ADMIN"] = "SUBMITTER"
 
     @model_validator(mode="after")
     def validate_hmac_secret(self) -> "SecuritySettings":
@@ -151,6 +159,7 @@ class WorkerSettings(BaseModel):
     auto_approve_enabled: bool = False
     auto_approve_limit_vnd: int = Field(default=200000, ge=0)
     tier1_approval_limit_vnd: int = Field(default=5000000, ge=0)
+    prespend_budget_tolerance_ratio: float = Field(default=0.05, ge=0.0, le=1.0)
     extraction_heartbeat_path: Path = Path("/tmp/receiptflow_worker_extraction.json")
     outbox_heartbeat_path: Path = Path("/tmp/receiptflow_worker_outbox.json")
     healthcheck_max_age_seconds: float = Field(default=35.0, gt=1.0, le=600.0)
@@ -171,6 +180,9 @@ class AutomationSettings(BaseModel):
     google_sheets_spreadsheet_id: str | None = None
     google_sheets_sheet_name: str = "Expenses"
     google_sheets_access_token: str | None = None
+    chat_provider: Literal["none", "slack", "teams", "telegram"] = "none"
+    chat_notification_webhook_url: str = ""
+    public_portal_url: str = "http://localhost:8000"
 
 
 class ResourcePathsSettings(BaseModel):

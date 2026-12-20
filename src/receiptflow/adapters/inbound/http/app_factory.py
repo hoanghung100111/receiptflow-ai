@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -90,6 +90,8 @@ def create_http_app(
 
             @app.get("/{full_path:path}", include_in_schema=False)
             def serve_spa_fallback(full_path: str) -> FileResponse:
+                if full_path.startswith(("v1/", "health", "ready", "metrics", "ops/")):
+                    raise HTTPException(status_code=404, detail="API endpoint not found")
                 candidate = (spa_dir / full_path).resolve()
                 if str(candidate).startswith(str(spa_dir.resolve())) and candidate.is_file():
                     return FileResponse(candidate)

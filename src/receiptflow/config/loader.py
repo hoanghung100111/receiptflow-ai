@@ -113,6 +113,16 @@ class SettingsLoader:
             sec_section["api_auth_tokens_json"] = tokens_json
         if hmac_secret := self._env.get("N8N_WEBHOOK_SECRET"):
             sec_section["n8n_webhook_secret"] = hmac_secret
+        if (oidc_on := self._env.get("OIDC_ENABLED")) is not None:
+            sec_section["oidc_enabled"] = oidc_on.strip().lower() in ("1", "true", "yes")
+        if oidc_iss := self._env.get("OIDC_ISSUER"):
+            sec_section["oidc_issuer"] = oidc_iss
+        if oidc_aud := self._env.get("OIDC_AUDIENCE"):
+            sec_section["oidc_audience"] = oidc_aud
+        if oidc_ui := self._env.get("OIDC_USERINFO_URL"):
+            sec_section["oidc_userinfo_url"] = oidc_ui
+        if oidc_sec := self._env.get("OIDC_JWT_HS256_SECRET"):
+            sec_section["oidc_jwt_hs256_secret"] = oidc_sec
         app_cfg["security"] = sec_section
 
         db_section = dict(app_cfg["database"])
@@ -135,6 +145,12 @@ class SettingsLoader:
             auto_section["google_sheets_spreadsheet_id"] = sheet_id
         if sheet_tok := self._env.get("GOOGLE_SHEETS_ACCESS_TOKEN"):
             auto_section["google_sheets_access_token"] = sheet_tok
+        if chat_prov := self._env.get("CHAT_PROVIDER"):
+            auto_section["chat_provider"] = chat_prov.strip().lower()
+        if chat_url := self._env.get("CHAT_NOTIFICATION_WEBHOOK_URL"):
+            auto_section["chat_notification_webhook_url"] = chat_url
+        if portal_url := self._env.get("PUBLIC_PORTAL_URL"):
+            auto_section["public_portal_url"] = portal_url
         app_cfg["automation"] = auto_section
 
         storage_section = dict(app_cfg["storage"])

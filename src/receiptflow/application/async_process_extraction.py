@@ -4,6 +4,7 @@ import asyncio
 import logging
 from contextlib import suppress
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from receiptflow.application.extraction_artifacts import (
     build_manual_fallback_run,
@@ -167,12 +168,25 @@ class AsyncProcessExtractionUseCase:
         has_grounded = bool(evidence_map.get("total_cost")) or output.pipeline_code.startswith(
             "FAST_"
         )
+        report_budget_vnd: Decimal | None = None
+        if bundle.case.expense_report_id:
+            reports = await self._repo.list_expense_reports(
+                submitter_user_id=bundle.case.submitter_user_id, limit=100
+            )
+            matched_rep = next(
+                (r for r in reports if r.expense_report_id == bundle.case.expense_report_id),
+                None,
+            )
+            if matched_rep is not None and matched_rep.advance_amount_vnd > Decimal("0"):
+                report_budget_vnd = matched_rep.advance_amount_vnd
+
         verdict = self._policy.evaluate(
             base_total_cost_vnd=base_vnd,
             risk_flags=verification.risk_flags,
             has_grounded_evidence=has_grounded,
             seller_present=bool(seller_norm),
             timestamp_present=bool(ts_norm),
+            approved_report_budget_vnd=report_budget_vnd,
         )
         all_flags = tuple(dict.fromkeys((*verification.risk_flags, *verdict.policy_flags)))
         done_iso = _utc_now_iso()
