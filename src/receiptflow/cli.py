@@ -1,10 +1,13 @@
 """Command-line entry point parsing arguments before delegating to operations."""
 
 import argparse
+import asyncio
 import json
+import os
 import signal
 import sys
-import threading
+import time
+import urllib.request
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,7 +15,11 @@ from typing import cast
 
 import uvicorn
 
-from receiptflow.bootstrap import build_application_container, configure_logging
+from receiptflow.bootstrap import (
+    ApplicationContainer,
+    build_application_container,
+    configure_logging,
+)
 from receiptflow.config.loader import SettingsLoader
 from receiptflow.operations import (
     BenchmarkPipelineChoice,
@@ -27,13 +34,30 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="receiptflow", description="ReceiptFlow AI CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    serve_cmd = sub.add_parser("serve", help="Run HTTP API or unified service")
-    serve_cmd.add_argument("--role", choices=["unified", "api", "worker"], default=None)
+    serve_cmd = sub.add_parser("serve", help="Run HTTP API, worker, or unified service")
+    serve_cmd.add_argument(
+        "--role",
+        choices=["unified", "api", "worker", "worker-extraction", "worker-outbox"],
+        default=None,
+    )
     serve_cmd.add_argument("--host", default=None)
     serve_cmd.add_argument("--port", type=int, default=None)
 
-    wrk_cmd = sub.add_parser("worker", help="Run standalone background extraction worker")
+    wrk_cmd = sub.add_parser("worker", help="Run standalone async background worker")
+    wrk_cmd.add_argument(
+        "--mode",
+        choices=["both", "extraction", "outbox"],
+        default="both",
+    )
     wrk_cmd.add_argument("--once", action="store_true", help="Process one batch then exit")
+
+    hc_cmd = sub.add_parser("healthcheck", help="Verify live API or worker heartbeat health")
+    hc_cmd.add_argument(
+        "--role",
+        choices=["unified", "api", "worker", "worker-extraction", "worker-outbox"],
+        default=None,
+    )
+    hc_cmd.add_argument("--max-age-seconds", type=float, default=35.0)
 
     audit_cmd = sub.add_parser("dataops-audit", help="Verify dataset manifest integrity")
     audit_cmd.add_argument("--manifest", type=Path, default=None)
@@ -64,9 +88,87 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _run_healthcheck(role: str, max_age_seconds: float) -> int:
+    if role in ("worker", "worker-extraction", "worker-outbox"):
+        hb_name = (
+            "receiptflow_worker_outbox.json"
+            if role == "worker-outbox"
+            else "receiptflow_worker_extraction.json"
+        )
+        hb_path = Path("/tmp") / hb_name
+        if not hb_path.is_file():
+            return 1
+        try:
+            data = json.loads(hb_path.read_text(encoding="utf-8"))
+            age = time.time() - float(data.get("ts", 0.0))
+            return 0 if age <= max_age_seconds else 1
+        except Exception:
+            return 1
+
+    port = os.environ.get("PORT", "8000")
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/live", timeout=3) as resp:
+            return 0 if resp.status == 200 else 1
+    except Exception:
+        return 1
+
+
+async def _run_async_workers(container: ApplicationContainer, mode: str, once: bool) -> int:
+    await container.persistence.initialize()
+    worker_id = f"wrk-{mode}-{uuid.uuid4().hex[:8]}"
+    try:
+        if once:
+            ext_n = (
+                await container.extraction_worker.drain_once(worker_id)
+                if mode in ("both", "extraction")
+                else 0
+            )
+            out_n = (
+                await container.outbox_worker.drain_once(worker_id)
+                if mode in ("both", "outbox")
+                else 0
+            )
+            sys.stdout.write(
+                json.dumps({"jobs_processed": ext_n, "outbox_dispatched": out_n}) + "\n"
+            )
+            return 0
+
+        stop_event = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop_event.set)
+            except NotImplementedError:
+                signal.signal(sig, lambda *_: stop_event.set())
+
+        tasks: list[asyncio.Task[None]] = []
+        if mode in ("both", "extraction"):
+            tasks.append(
+                asyncio.create_task(
+                    container.extraction_worker.run_forever(
+                        worker_id=worker_id, stop_event=stop_event
+                    )
+                )
+            )
+        if mode in ("both", "outbox"):
+            tasks.append(
+                asyncio.create_task(
+                    container.outbox_worker.run_forever(worker_id=worker_id, stop_event=stop_event)
+                )
+            )
+        await asyncio.gather(*tasks)
+        return 0
+    finally:
+        await container.persistence.close()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments executing requested ReceiptFlow AI command."""
     args = _build_parser().parse_args(argv)
+    if args.command == "healthcheck":
+        role = args.role or os.environ.get("SERVICE_ROLE", "unified")
+        return _run_healthcheck(role, float(args.max_age_seconds))
+
     settings = SettingsLoader().load()
     configure_logging(settings.app.log_level)
 
@@ -103,35 +205,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "worker":
         container = build_application_container(settings, role="worker")
-        worker_id = f"cli-wrk-{uuid.uuid4().hex[:8]}"
-        if args.once:
-            did_job, sent = container.worker_runner.run_once(worker_id)
-            sys.stdout.write(
-                json.dumps({"job_processed": did_job, "outbox_dispatched": sent}) + "\n"
-            )
-            return 0
-        stop_event = threading.Event()
-        signal.signal(signal.SIGINT, lambda *_: stop_event.set())
-        signal.signal(signal.SIGTERM, lambda *_: stop_event.set())
-        container.worker_runner.run_forever(
-            worker_id=worker_id,
-            poll_interval_seconds=settings.worker.poll_interval_seconds,
-            stop_event=stop_event,
-        )
-        return 0
+        return asyncio.run(_run_async_workers(container, str(args.mode), bool(args.once)))
 
     role = args.role or settings.app.service_role
-    if role == "worker":
-        container = build_application_container(settings, role="worker")
-        stop_ev = threading.Event()
-        signal.signal(signal.SIGINT, lambda *_: stop_ev.set())
-        signal.signal(signal.SIGTERM, lambda *_: stop_ev.set())
-        container.worker_runner.run_forever(
-            worker_id=f"srv-wrk-{uuid.uuid4().hex[:8]}",
-            poll_interval_seconds=settings.worker.poll_interval_seconds,
-            stop_event=stop_ev,
+    if role in ("worker", "worker-extraction", "worker-outbox"):
+        mode = (
+            "extraction"
+            if role == "worker-extraction"
+            else ("outbox" if role == "worker-outbox" else "both")
         )
-        return 0
+        container = build_application_container(settings, role=role)
+        return asyncio.run(_run_async_workers(container, mode, once=False))
 
     container = build_application_container(settings, role=role)
     uvicorn.run(

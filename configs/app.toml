@@ -11,7 +11,16 @@ host = "0.0.0.0"
 port = 8000
 cors_origins = ["http://localhost:3000", "http://localhost:8000"]
 max_upload_bytes = 10485760
-allowed_mime_types = ["image/jpeg", "image/png", "image/webp"]
+allowed_mime_types = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "application/pdf",
+  "application/xml",
+  "text/xml",
+]
 
 [security]
 auth_enabled = true
@@ -22,8 +31,7 @@ rate_limit_window_seconds = 60
 require_n8n_hmac = true
 
 [database]
-backend = "sqlite"
-sqlite_path = "data/receiptflow_dev.sqlite3"
+backend = "memory"
 connect_timeout_seconds = 5.0
 pool_min_size = 1
 pool_max_size = 10
@@ -36,12 +44,18 @@ jpeg_quality = 88
 min_sharpness_score = 45.0
 
 [worker]
-poll_interval_seconds = 1.0
-job_lease_seconds = 60
+poll_interval_seconds = 2.0
+job_lease_seconds = 90
+heartbeat_interval_seconds = 25.0
 max_job_attempts = 3
+extraction_concurrency = 20
+outbox_concurrency = 10
 outbox_batch_size = 20
 outbox_lease_seconds = 45
 max_outbox_attempts = 5
+auto_approve_enabled = false
+auto_approve_limit_vnd = 200000
+tier1_approval_limit_vnd = 5000000
 
 [automation]
 approved_sync_webhook_url = "http://localhost:5678/webhook/receiptflow-sync"
@@ -52,6 +66,6 @@ max_retries = 2
 [paths]
 web_dir = "web"
 prompts_dir = "prompts"
-sql_dir = "configs/sql"
+sql_dir = "migrations"
 manifest_path = "data/manifests/sroie_manifest.jsonl"
 golden_eval_path = "data/manifests/golden_eval_cases.json"

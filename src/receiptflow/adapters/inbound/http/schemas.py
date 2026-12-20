@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from receiptflow.domain.entities import ExpenseCase
+from receiptflow.domain.entities import ExpenseCase, ExpenseReport
 from receiptflow.domain.enums import DecisionType
 from receiptflow.ports.repositories import CaseAggregateSnapshot
 
@@ -25,8 +25,25 @@ class ReviewDecisionRequest(BaseModel):
     change_request_message: str | None = None
 
 
+class CreateExpenseReportRequest(BaseModel):
+    """HTTP payload creating an ExpenseReport trip envelope."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=255)
+    advance_amount_vnd: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+
+
+class PresignUploadRequest(BaseModel):
+    """HTTP payload requesting a short-lived S3/R2 SigV4 PUT URL."""
+
+    model_config = ConfigDict(extra="forbid")
+    filename: str = Field(min_length=1, max_length=200)
+    content_type: str = Field(min_length=3, max_length=64)
+    file_size_bytes: int = Field(ge=1, le=10_485_760)
+
+
 class N8nSyncCallbackRequest(BaseModel):
-    """Inbound callback payload posted by n8n Google Sheets workflow."""
+    """Inbound callback payload posted by optional n8n Google Sheets workflow."""
 
     model_config = ConfigDict(extra="forbid")
     expense_case_id: str = Field(min_length=1)
@@ -51,6 +68,11 @@ def _jsonify(obj: Any) -> Any:
 def serialize_case_summary(case: ExpenseCase) -> dict[str, Any]:
     """Convert ExpenseCase entity into JSON-serializable dictionary."""
     return dict(_jsonify(asdict(case)))
+
+
+def serialize_report(report: ExpenseReport) -> dict[str, Any]:
+    """Convert ExpenseReport entity into JSON-serializable dictionary."""
+    return dict(_jsonify(asdict(report)))
 
 
 def serialize_case_snapshot(snapshot: CaseAggregateSnapshot) -> dict[str, Any]:

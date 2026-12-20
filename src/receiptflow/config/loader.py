@@ -126,7 +126,24 @@ class SettingsLoader:
             auto_section["approved_sync_webhook_url"] = sync_url
         if cr_url := self._env.get("N8N_CHANGE_REQUEST_WEBHOOK_URL"):
             auto_section["change_request_webhook_url"] = cr_url
+        if sheet_id := self._env.get("GOOGLE_SHEETS_SPREADSHEET_ID"):
+            auto_section["google_sheets_spreadsheet_id"] = sheet_id
+        if sheet_tok := self._env.get("GOOGLE_SHEETS_ACCESS_TOKEN"):
+            auto_section["google_sheets_access_token"] = sheet_tok
         app_cfg["automation"] = auto_section
+
+        storage_section = dict(app_cfg["storage"])
+        if s3_ep := self._env.get("S3_ENDPOINT_URL"):
+            storage_section["s3_endpoint_url"] = s3_ep
+        if s3_bucket := self._env.get("S3_BUCKET"):
+            storage_section["s3_bucket"] = s3_bucket
+        if s3_key := self._env.get("S3_ACCESS_KEY_ID"):
+            storage_section["s3_access_key_id"] = s3_key
+        if s3_sec := self._env.get("S3_SECRET_ACCESS_KEY"):
+            storage_section["s3_secret_access_key"] = s3_sec
+        if s3_reg := self._env.get("S3_REGION"):
+            storage_section["s3_region"] = s3_reg
+        app_cfg["storage"] = storage_section
 
         if active_pipe := self._env.get("ACTIVE_PIPELINE"):
             pipelines_cfg["active_pipeline"] = active_pipe.strip()
@@ -162,10 +179,6 @@ class SettingsLoader:
         pipelines_cfg[section_name] = section
 
     def _resolve_paths(self, app_cfg: dict[str, Any]) -> None:
-        db_section = dict(app_cfg["database"])
-        db_section["sqlite_path"] = self._resolve_path(str(db_section["sqlite_path"]))
-        app_cfg["database"] = db_section
-
         storage_section = dict(app_cfg["storage"])
         storage_section["root_dir"] = self._resolve_path(str(storage_section["root_dir"]))
         app_cfg["storage"] = storage_section

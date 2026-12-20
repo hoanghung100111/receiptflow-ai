@@ -17,7 +17,7 @@ def test_loads_dev_environment_by_default_with_digests() -> None:
     settings = loader.load()
 
     assert settings.app.environment == "dev"
-    assert settings.database.backend == "sqlite"
+    assert settings.database.backend == "memory"
     assert settings.security.require_n8n_hmac is False
     assert settings.pipelines.active_pipeline == "A_paddle_vl_llm"
     assert settings.pipelines.paddle_ocr_vl.use_chart_recognition is False
