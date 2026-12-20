@@ -8,12 +8,13 @@ from fastapi import APIRouter, Header
 from pydantic import BaseModel, ConfigDict, Field
 
 from receiptflow.domain.enums import UserRole
-from receiptflow.domain.exceptions import AuthorizationError
+from receiptflow.domain.exceptions import AuthorizationError, ResourceNotFoundError
 from receiptflow.domain.master_data import (
     ApprovalPolicyRecord,
     AppUserRecord,
     Department,
 )
+from receiptflow.ports.async_repositories import AsyncOutboxRepositoryPort
 from receiptflow.ports.master_data import AsyncMasterDataRepositoryPort
 from receiptflow.ports.security import AuthenticatorPort
 
@@ -109,6 +110,7 @@ def build_master_data_router(
     *,
     authenticator: AuthenticatorPort,
     master_data_repo: AsyncMasterDataRepositoryPort,
+    outbox_repo: AsyncOutboxRepositoryPort | None = None,
 ) -> APIRouter:
     """Create ADMIN-only router serving /v1/admin/departments, /users, /policies."""
     router = APIRouter(prefix="/v1/admin", tags=["portal-admin-master-data"])
@@ -191,5 +193,15 @@ def build_master_data_router(
             )
         )
         return _policy_dto(saved)
+
+    @router.post("/outbox/{outbox_event_id}/retry")
+    async def retry_outbox_event(
+        outbox_event_id: str,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        _require_admin(authenticator, authorization)
+        if outbox_repo is None or not await outbox_repo.requeue_outbox_event(outbox_event_id):
+            raise ResourceNotFoundError(f"OutboxEvent '{outbox_event_id}' not found")
+        return {"outbox_event_id": outbox_event_id, "event_status": "PENDING"}
 
     return router

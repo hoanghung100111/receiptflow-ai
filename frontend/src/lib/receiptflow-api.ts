@@ -307,6 +307,11 @@ export const receiptFlowApi = {
     rfFetch<{ extracted: boolean; outbox_dispatched: number }>('/v1/admin/workers/drain', {
       method: 'POST',
     }),
+  retryOutboxEvent: (outboxEventId: string) =>
+    rfFetch<{ outbox_event_id: string; event_status: string }>(
+      `/v1/admin/outbox/${encodeURIComponent(outboxEventId)}/retry`,
+      { method: 'POST' }
+    ),
   createSseTicket: () =>
     rfFetch<{ ticket: string; ttl_seconds: number }>('/v1/events/ticket', { method: 'POST' }),
   listSocEvents: () =>

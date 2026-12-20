@@ -41,6 +41,7 @@ import { PortalSessionSwitcher } from '@/components/layout/portal-session-switch
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { ReviewCaseSheet } from '@/features/shared/review-case-sheet'
+import { EmployeeKanbanBoard } from './employee-kanban-board'
 
 function statusBadgeVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (['APPROVED', 'SYNCED'].includes(status)) return 'default'
@@ -73,6 +74,7 @@ export function EmployeePortal() {
   const [submitting, setSubmitting] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table')
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
@@ -194,14 +196,29 @@ export function EmployeePortal() {
               resubmit requested changes.
             </p>
           </div>
-          <div className='flex items-center gap-2'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <Button
+              size='sm'
+              className={viewMode === 'kanban' ? 'btn-ramp-charcoal' : ''}
+              variant={viewMode === 'kanban' ? 'default' : 'outline'}
+              onClick={() => setViewMode('kanban')}
+            >
+              Kanban Board
+            </Button>
+            <Button
+              size='sm'
+              className={viewMode === 'table' ? 'btn-ramp-charcoal' : ''}
+              variant={viewMode === 'table' ? 'default' : 'outline'}
+              onClick={() => setViewMode('table')}
+            >
+              Table View
+            </Button>
             <Button variant='outline' size='sm' onClick={() => void handleCreateReport()}>
               <FolderPlus className='mr-1.5 h-4 w-4' />
               New Expense Report
             </Button>
-            <Button variant='outline' size='sm' onClick={() => void loadData()}>
-              <RefreshCw className='mr-1.5 h-4 w-4' />
-              Refresh
+            <Button variant='ghost' size='icon' className='h-8 w-8' onClick={() => void loadData()}>
+              <RefreshCw className='h-4 w-4' />
             </Button>
           </div>
         </div>
@@ -345,7 +362,13 @@ export function EmployeePortal() {
               </Tabs>
             </CardHeader>
             <CardContent>
-              <Table>
+              {viewMode === 'kanban' ? (
+                <EmployeeKanbanBoard
+                  cases={filteredCases}
+                  onSelectCase={(id) => setSelectedCaseId(id)}
+                />
+              ) : (
+                <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Case Code</TableHead>
@@ -404,6 +427,7 @@ export function EmployeePortal() {
                   )}
                 </TableBody>
               </Table>
+              )}
               {nextCursor && (
                 <div className='mt-3 flex justify-center'>
                   <Button

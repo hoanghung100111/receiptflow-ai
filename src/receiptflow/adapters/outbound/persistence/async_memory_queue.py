@@ -252,6 +252,21 @@ class AsyncInMemoryQueueMixin:
         items = sorted(self.outbox.values(), key=lambda e: e.created_at, reverse=True)
         return tuple(items[:limit])
 
+    async def requeue_outbox_event(self, outbox_event_id: str) -> bool:
+        """Reset an outbox event to PENDING with attempt_count=0 and wake dispatcher."""
+        ev = self.outbox.get(outbox_event_id)
+        if ev is None:
+            return False
+        self.outbox[outbox_event_id] = replace(
+            ev,
+            event_status=OutboxStatus.PENDING,
+            attempt_count=0,
+            locked_until=None,
+            last_error=None,
+        )
+        self._outbox_signal.set()
+        return True
+
     async def wait_for_job_signal(self, timeout_seconds: float) -> None:
         """Await in-memory asyncio job event signal or timeout."""
         try:
