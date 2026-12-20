@@ -21,6 +21,7 @@ class ExpensePolicyConfig:
     auto_approve_enabled: bool = False
     auto_approve_limit_vnd: Decimal = Decimal("200000")
     tier1_approval_limit_vnd: Decimal = Decimal("5000000")
+    prespend_budget_tolerance_ratio: Decimal = Decimal("0.05")
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,8 @@ class ExpensePolicyEngine:
         has_grounded_evidence: bool,
         seller_present: bool,
         timestamp_present: bool,
+        approved_report_budget_vnd: Decimal | None = None,
+        report_spent_so_far_vnd: Decimal = Decimal("0"),
     ) -> PolicyRoutingVerdict:
         """Return Straight-Through Processing decision alongside escalation tier."""
         extra_flags: list[RiskFlag] = []
@@ -57,6 +60,18 @@ class ExpensePolicyEngine:
         ):
             tier = 2
             extra_flags.append(RiskFlag.POLICY_LIMIT_EXCEEDED)
+
+        if (
+            base_total_cost_vnd is not None
+            and approved_report_budget_vnd is not None
+            and approved_report_budget_vnd > Decimal("0")
+        ):
+            ceiling = approved_report_budget_vnd * (
+                Decimal("1") + self._cfg.prespend_budget_tolerance_ratio
+            )
+            if (report_spent_so_far_vnd + base_total_cost_vnd) > ceiling:
+                tier = 2
+                extra_flags.append(RiskFlag.OVER_APPROVED_BUDGET)
 
         if any(flag in _HIGH_SEVERITY_DUPLICATE_FLAGS for flag in risk_flags):
             tier = 2
