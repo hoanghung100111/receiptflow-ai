@@ -1,18 +1,21 @@
-"""HMAC-signed HTTP webhook adapter dispatching OutboxEvents to n8n workflows."""
+"""HMAC-signed HTTP webhook adapter with timestamp anti-replay for optional n8n workflows."""
 
+import asyncio
 import hashlib
 import hmac
 import json
+import time
 
 import httpx
 
 from receiptflow.domain.entities import OutboxEvent
 from receiptflow.domain.enums import OutboxEventType
 from receiptflow.domain.exceptions import ExternalDependencyError
+from receiptflow.ports.automation import SinkDispatchResult
 
 
 class HttpN8nWebhookAdapter:
-    """Delivers idempotent outbox payloads to n8n Sheets sync or notification workflows."""
+    """Delivers idempotent HMAC-signed outbox payloads to optional n8n workflows."""
 
     def __init__(
         self,
@@ -29,7 +32,7 @@ class HttpN8nWebhookAdapter:
         self._client = http_client or httpx.Client(timeout=timeout_seconds)
 
     def dispatch_event(self, event: OutboxEvent) -> str | None:
-        """POST signed JSON event to n8n returning executionId if supplied."""
+        """POST signed JSON event with X-ReceiptFlow-Timestamp returning executionId."""
         target_url = (
             self._sync_url
             if event.event_type == OutboxEventType.CASE_APPROVED_FOR_SYNC
@@ -38,14 +41,22 @@ class HttpN8nWebhookAdapter:
         body_bytes = json.dumps(
             event.payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
+        ts_str = str(int(time.time()))
         headers = {
             "Content-Type": "application/json",
             "Idempotency-Key": event.idempotency_key,
             "X-ReceiptFlow-Event-Type": event.event_type.value,
+            "X-ReceiptFlow-Timestamp": ts_str,
         }
         if self._secret:
             digest = hmac.new(self._secret.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
+            ts_digest = hmac.new(
+                self._secret.encode("utf-8"),
+                f"{ts_str}.".encode() + body_bytes,
+                hashlib.sha256,
+            ).hexdigest()
             headers["X-ReceiptFlow-Signature"] = f"sha256={digest}"
+            headers["X-ReceiptFlow-Signature-V2"] = f"sha256={ts_digest}"
 
         try:
             response = self._client.post(target_url, content=body_bytes, headers=headers)
@@ -64,3 +75,13 @@ class HttpN8nWebhookAdapter:
             return str(exec_id) if exec_id is not None else None
         except ValueError:
             return None
+
+    async def dispatch_event_async(self, event: OutboxEvent) -> SinkDispatchResult:
+        """Non-blocking wrapper delivering outbox event to n8n webhook."""
+        exec_id = await asyncio.to_thread(self.dispatch_event, event)
+        return SinkDispatchResult(
+            target_system="N8N_WEBHOOK",
+            external_row_ref=None,
+            execution_id=exec_id,
+            is_direct_final_sync=False,
+        )

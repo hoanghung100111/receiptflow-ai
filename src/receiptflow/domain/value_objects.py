@@ -4,15 +4,17 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from receiptflow.domain.enums import RiskFlag, UserRole
+from receiptflow.domain.enums import RiskFlag, SubmissionSourceKind, UserRole
 
 
 @dataclass(frozen=True)
 class AuthenticatedActor:
-    """Verified caller identity carrying role for server-side authorization."""
+    """Verified caller identity carrying role plus approval authority bounds."""
 
     user_id: str
     role: UserRole
+    approval_limit_vnd: Decimal = Decimal("500000000")
+    can_force_reclaim: bool = False
 
 
 @dataclass(frozen=True)
@@ -25,9 +27,19 @@ class BoundingBox:
     y_max: int
 
     @property
+    def x_center(self) -> float:
+        """Return horizontal midpoint coordinate."""
+        return (self.x_min + self.x_max) / 2.0
+
+    @property
     def y_center(self) -> float:
         """Return vertical midpoint coordinate."""
         return (self.y_min + self.y_max) / 2.0
+
+    @property
+    def width(self) -> int:
+        """Return non-negative pixel width."""
+        return max(1, self.x_max - self.x_min)
 
     @property
     def height(self) -> int:
@@ -55,11 +67,12 @@ class BoundingBox:
 
 @dataclass(frozen=True)
 class OcrTextLine:
-    """Single detected text box returned by an OCR engine."""
+    """Single detected text box returned by an OCR engine with optional 4-point polygon."""
 
     text: str
     bbox: BoundingBox
     confidence: float = 1.0
+    polygon: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -73,7 +86,7 @@ class SpatialReceiptLine:
 
 @dataclass(frozen=True)
 class StoredReceiptImage:
-    """Validated receipt image metadata produced upon storage ingestion."""
+    """Validated receipt media metadata produced upon storage ingestion."""
 
     storage_key: str
     mime_type: str
@@ -82,6 +95,9 @@ class StoredReceiptImage:
     image_dhash: str
     sharpness_score: float
     normalized_bytes: bytes
+    source_kind: SubmissionSourceKind = SubmissionSourceKind.IMAGE
+    page_count: int = 1
+    attachments: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -105,19 +121,23 @@ class NormalizedAmountResult:
     raw_text: str | None
     amount: Decimal | None
     currency: str | None
+    is_suspicious_scale: bool = False
 
 
 @dataclass(frozen=True)
 class VerificationSummary:
-    """Cross-field receipt validation output containing risk flags."""
+    """Cross-field receipt validation output containing risk flags plus totals."""
 
     risk_flags: tuple[RiskFlag, ...]
     candidate_amounts: tuple[Decimal, ...]
+    subtotal_amount: Decimal | None = None
+    discount_amount: Decimal | None = None
+    tax_amount: Decimal | None = None
 
 
 @dataclass(frozen=True)
 class RawStructuredExtraction:
-    """Unnormalized structured fields returned by an LLM or VLM."""
+    """Unnormalized structured fields returned by deterministic parser, LLM, or VLM."""
 
     seller_raw: str | None
     seller_address_raw: str | None
@@ -128,11 +148,17 @@ class RawStructuredExtraction:
     seller_address_line_ids: tuple[str, ...] = ()
     timestamp_line_ids: tuple[str, ...] = ()
     total_cost_line_ids: tuple[str, ...] = ()
+    seller_tax_id_raw: str | None = None
+    invoice_number_raw: str | None = None
+    tax_authority_code_raw: str | None = None
+    subtotal_amount_raw: Decimal | None = None
+    discount_amount_raw: Decimal | None = None
+    tax_amount_raw: Decimal | None = None
 
 
 @dataclass(frozen=True)
 class PipelineExecutionOutput:
-    """Complete execution result emitted by an AI extraction pipeline."""
+    """Complete execution result emitted by an extraction pipeline."""
 
     pipeline_code: str
     ocr_model_version: str
@@ -145,6 +171,8 @@ class PipelineExecutionOutput:
     llm_latency_ms: float
     total_latency_ms: float
     estimated_cost_usd: float
+    input_tokens: int = 0
+    output_tokens: int = 0
 
     def build_evidence_map(self) -> dict[str, list[dict[str, Any]]]:
         """Map extracted fields to matching spatial line text plus coordinates."""

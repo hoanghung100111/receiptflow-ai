@@ -398,6 +398,7 @@ auto-ocr/
 │   ├── architecture/PROJECT_DESIGN.md
 │   ├── decisions/                # ADR 0001–0004
 │   ├── runbooks/                 # incident runbook (API outage, sync failure, key leak)
+│   └── quality/CHANGE_REVIEW.md  # PR checklist
 ├── src/receiptflow/
 │   ├── domain/                   # entities, state machine, normalization, metrics, Ops engines
 │   ├── ports/                    # Protocol contracts (driving and driven)

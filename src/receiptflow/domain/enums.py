@@ -11,18 +11,20 @@ class UserRole(StrEnum):
 
 
 class CaseProcessingStatus(StrEnum):
-    """Lifecycle states tracking receipt extraction through human review."""
+    """Lifecycle states tracking receipt extraction through review decisions."""
 
     SUBMITTED = "SUBMITTED"
     EXTRACTING = "EXTRACTING"
     READY_FOR_REVIEW = "READY_FOR_REVIEW"
     CHANGES_REQUESTED = "CHANGES_REQUESTED"
     APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    WITHDRAWN = "WITHDRAWN"
     EXTRACTION_FAILED = "EXTRACTION_FAILED"
 
 
 class SyncStatus(StrEnum):
-    """Downstream Google Sheets synchronization states decoupled from approval."""
+    """Downstream accounting synchronization states decoupled from approval."""
 
     NOT_APPLICABLE = "NOT_APPLICABLE"
     PENDING_SYNC = "PENDING_SYNC"
@@ -31,14 +33,25 @@ class SyncStatus(StrEnum):
 
 
 class DecisionType(StrEnum):
-    """Human reviewer actions taken on a submission version."""
+    """Reviewer or policy actions recorded on a submission version."""
 
     APPROVE = "APPROVE"
+    AUTO_APPROVE = "AUTO_APPROVE"
     REQUEST_CHANGES = "REQUEST_CHANGES"
+    REJECT = "REJECT"
+
+
+class SubmissionSourceKind(StrEnum):
+    """Supported document media formats ingested into SubmissionVersion."""
+
+    IMAGE = "IMAGE"
+    MULTI_IMAGE = "MULTI_IMAGE"
+    PDF = "PDF"
+    EINVOICE_XML = "EINVOICE_XML"
 
 
 class ExtractionRunStatus(StrEnum):
-    """Outcome state of an automated AI extraction attempt."""
+    """Outcome state of an automated extraction attempt."""
 
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
@@ -60,16 +73,18 @@ class JobStatus(StrEnum):
 
 
 class OutboxEventType(StrEnum):
-    """Domain events published atomically to n8n workflows."""
+    """Domain events published atomically to external sinks."""
 
     CASE_APPROVED_FOR_SYNC = "CASE_APPROVED_FOR_SYNC"
     CHANGE_REQUEST_CONFIRMED = "CHANGE_REQUEST_CONFIRMED"
+    CASE_REJECTED_NOTIFICATION = "CASE_REJECTED_NOTIFICATION"
 
 
 class OutboxStatus(StrEnum):
     """Delivery states of transactional outbox records."""
 
     PENDING = "PENDING"
+    RUNNING = "RUNNING"
     DISPATCHED = "DISPATCHED"
     FAILED = "FAILED"
 
@@ -84,4 +99,8 @@ class RiskFlag(StrEnum):
     ARITHMETIC_MISMATCH = "ARITHMETIC_MISMATCH"
     LOW_IMAGE_CLARITY = "LOW_IMAGE_CLARITY"
     DUPLICATE_IMAGE = "DUPLICATE_IMAGE"
+    DUPLICATE_VISUAL_DHASH = "DUPLICATE_VISUAL_DHASH"
+    DUPLICATE_SEMANTIC_RECEIPT = "DUPLICATE_SEMANTIC_RECEIPT"
+    SUSPICIOUS_VND_SCALE = "SUSPICIOUS_VND_SCALE"
+    POLICY_LIMIT_EXCEEDED = "POLICY_LIMIT_EXCEEDED"
     MANUAL_ENTRY_FALLBACK = "MANUAL_ENTRY_FALLBACK"

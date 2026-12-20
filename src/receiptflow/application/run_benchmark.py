@@ -1,5 +1,10 @@
-"""Benchmark evaluation use case comparing AI Pipelines A, B, C plus Oracle OCR D."""
+"""Benchmark evaluation use case with async concurrency, JSONL checkpoints, 4-field scoring."""
 
+import asyncio
+import json
+import time
+from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from receiptflow.domain.data_quality_auditor import DataQualityAuditor
@@ -32,32 +37,63 @@ class RunBenchmarkUseCase:
         *,
         split: str = "val",
         unlock_final_test: bool = False,
+        checkpoint_path: Path | None = None,
     ) -> dict[str, Any]:
-        """Run end-to-end pipeline over target split returning accuracy, latency, cost."""
+        """Run end-to-end pipeline over target split returning 4-field accuracy, latency, cost."""
+        return asyncio.run(
+            self.evaluate_pipeline_async(
+                pipeline,
+                split=split,
+                unlock_final_test=unlock_final_test,
+                concurrency=1,
+                checkpoint_path=checkpoint_path,
+            )
+        )
+
+    async def evaluate_pipeline_async(
+        self,
+        pipeline: ExtractionPipelinePort,
+        *,
+        split: str = "val",
+        unlock_final_test: bool = False,
+        concurrency: int = 8,
+        checkpoint_path: Path | None = None,
+    ) -> dict[str, Any]:
+        """Concurrently evaluate pipeline with JSONL checkpoint resume plus true failure latency."""
         selected, manifest_sha256 = self._select_governed_split(
             split=split, unlock_final_test=unlock_final_test
         )
-        outcomes: list[EvalSampleOutcome] = []
-        total_cost_binary: list[float] = []
+        cached = self._load_checkpoint(checkpoint_path) if checkpoint_path else {}
+        sem = asyncio.Semaphore(max(1, concurrency))
+        lock = asyncio.Lock()
 
-        for rec in selected:
-            img_bytes, mime_type = self._manifest_port.read_sample_image(rec)
-            try:
-                out = pipeline.execute(img_bytes, mime_type)
-            except ReceiptFlowError:
-                outcomes.append(self._failed_outcome(rec.document_id))
-                total_cost_binary.append(0.0)
-                continue
+        async def _eval_one(rec: ManifestRecord) -> EvalSampleOutcome:
+            if rec.document_id in cached:
+                return cached[rec.document_id]
+            async with sem:
+                img_bytes, mime_type = await asyncio.to_thread(
+                    self._manifest_port.read_sample_image, rec
+                )
+                t0 = time.perf_counter()
+                try:
+                    out = await asyncio.to_thread(pipeline.execute, img_bytes, mime_type)
+                    outcome = self._score_prediction(
+                        rec=rec,
+                        raw=out.raw_extraction,
+                        latency_ms=out.total_latency_ms,
+                        cost_usd=out.estimated_cost_usd,
+                    )
+                except ReceiptFlowError:
+                    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                    outcome = self._failed_outcome(rec.document_id, elapsed_ms)
 
-            outcome = self._score_prediction(
-                rec=rec,
-                raw=out.raw_extraction,
-                latency_ms=out.total_latency_ms,
-                cost_usd=out.estimated_cost_usd,
-            )
-            outcomes.append(outcome)
-            total_cost_binary.append(1.0 if outcome.total_cost_exact else 0.0)
+                if checkpoint_path is not None:
+                    async with lock:
+                        self._append_checkpoint(checkpoint_path, outcome)
+                return outcome
 
+        outcomes = list(await asyncio.gather(*(_eval_one(r) for r in selected)))
+        total_cost_binary = [1.0 if o.total_cost_exact else 0.0 for o in outcomes]
         return {
             "pipeline_code": pipeline.pipeline_code,
             "split": split,
@@ -88,12 +124,14 @@ class RunBenchmarkUseCase:
                     f"Document '{rec.document_id}' lacks oracle_ocr_lines for Pipeline D ablation"
                 )
             _, spatial_text = layout_builder.build_lines(rec.oracle_ocr_lines)
+            t0 = time.perf_counter()
             try:
                 raw_ext, llm_ms, cost_usd = extractor.extract_from_spatial_text(
                     spatial_text, prompt_template
                 )
             except ReceiptFlowError:
-                outcomes.append(self._failed_outcome(rec.document_id))
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                outcomes.append(self._failed_outcome(rec.document_id, elapsed_ms))
                 total_cost_binary.append(0.0)
                 continue
 
@@ -135,11 +173,17 @@ class RunBenchmarkUseCase:
         cost_usd: float,
     ) -> EvalSampleOutcome:
         pred_seller = self._normalizer.normalize_seller_for_eval(raw.seller_raw)
+        pred_addr = self._normalizer.normalize_seller_for_eval(raw.seller_address_raw)
         pred_ts = self._normalizer.normalize_timestamp(raw.timestamp_raw)
         pred_amt = self._normalizer.normalize_amount(raw.total_cost_raw).amount
 
         gt_seller = (
             rec.seller.normalized_value if (rec.seller.present and rec.seller.readable) else None
+        )
+        gt_addr = (
+            rec.seller_address.normalized_value
+            if (rec.seller_address.present and rec.seller_address.readable)
+            else None
         )
         gt_ts = (
             rec.timestamp.normalized_value
@@ -159,10 +203,12 @@ class RunBenchmarkUseCase:
             total_cost_exact=ReceiptEvaluationScorer.score_nullable_exact(pred_amt, gt_cost),
             latency_ms=latency_ms,
             cost_usd=cost_usd,
+            seller_address_cer=ReceiptEvaluationScorer.compute_cer(pred_addr, gt_addr),
+            seller_address_exact=ReceiptEvaluationScorer.score_nullable_exact(pred_addr, gt_addr),
         )
 
     @staticmethod
-    def _failed_outcome(case_id: str) -> EvalSampleOutcome:
+    def _failed_outcome(case_id: str, elapsed_ms: float) -> EvalSampleOutcome:
         return EvalSampleOutcome(
             case_id=case_id,
             succeeded=False,
@@ -170,6 +216,26 @@ class RunBenchmarkUseCase:
             seller_exact=False,
             timestamp_exact=False,
             total_cost_exact=False,
-            latency_ms=0.0,
+            latency_ms=max(0.01, elapsed_ms),
             cost_usd=0.0,
+            seller_address_cer=1.0,
+            seller_address_exact=False,
         )
+
+    @staticmethod
+    def _load_checkpoint(path: Path) -> dict[str, EvalSampleOutcome]:
+        if not path.is_file():
+            return {}
+        loaded: dict[str, EvalSampleOutcome] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            loaded[str(item["case_id"])] = EvalSampleOutcome(**item)
+        return loaded
+
+    @staticmethod
+    def _append_checkpoint(path: Path, outcome: EvalSampleOutcome) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(asdict(outcome), ensure_ascii=False) + "\n")

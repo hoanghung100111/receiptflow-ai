@@ -1,4 +1,4 @@
-"""Thread-safe in-memory sliding-window rate limiter protecting expensive endpoints."""
+"""Memory-bounded thread-safe sliding-window rate limiter with automatic bucket eviction."""
 
 import threading
 import time
@@ -8,11 +8,19 @@ from receiptflow.domain.exceptions import RateLimitExceededError
 
 
 class SlidingWindowRateLimiterAdapter:
-    """Implements RateLimiterPort tracking request timestamps per caller bucket."""
+    """Implements RateLimiterPort pruning expired buckets to prevent memory leaks."""
 
-    def __init__(self, *, enabled: bool = True, window_seconds: int = 60) -> None:
+    def __init__(
+        self,
+        *,
+        enabled: bool = True,
+        window_seconds: int = 60,
+        eviction_interval_calls: int = 256,
+    ) -> None:
         self._enabled = enabled
         self._window_sec = float(window_seconds)
+        self._evict_every = max(16, eviction_interval_calls)
+        self._calls = 0
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
 
@@ -23,6 +31,10 @@ class SlidingWindowRateLimiterAdapter:
         now = time.monotonic()
         cutoff = now - self._window_sec
         with self._lock:
+            self._calls += 1
+            if self._calls % self._evict_every == 0:
+                self._prune_expired_buckets(cutoff)
+
             history = self._buckets.setdefault(bucket_key, deque())
             while history and history[0] <= cutoff:
                 history.popleft()
@@ -31,3 +43,13 @@ class SlidingWindowRateLimiterAdapter:
                     f"Rate limit exceeded for '{bucket_key}' ({limit_per_window}/window)"
                 )
             history.append(now)
+
+    def _prune_expired_buckets(self, cutoff: float) -> None:
+        stale_keys: list[str] = []
+        for key, dq in self._buckets.items():
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            if not dq:
+                stale_keys.append(key)
+        for key in stale_keys:
+            del self._buckets[key]

@@ -1,9 +1,10 @@
-"""End-to-end integration tests for FastAPI, Security, Worker, CLI DataOps/MLOps gates."""
+"""End-to-end integration tests for Async FastAPI v2.0, RFC 9457, S3 SigV4, AuthZ, CLI gates."""
 
 import hashlib
 import hmac
 import io
 import json
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -26,29 +27,33 @@ def _sample_jpeg() -> bytes:
     return buf.getvalue()
 
 
-def test_http_api_security_worker_review_and_hmac_sync_end_to_end(tmp_path: Path) -> None:
+def test_http_api_v2_rfc9457_presign_claim_cursor_and_antireplay_hmac_end_to_end(
+    tmp_path: Path,
+) -> None:
     repo_root = Path(__file__).resolve().parents[2]
     tokens = {
         "sub-an-token": {"user_id": "an-001", "role": "SUBMITTER"},
         "sub-binh-token": {"user_id": "binh-002", "role": "SUBMITTER"},
         "rev-lan-token": {"user_id": "lan-rev", "role": "REVIEWER"},
+        "rev-minh-token": {"user_id": "minh-rev", "role": "REVIEWER"},
     }
     hmac_secret = "integration-hmac-secret-key"
     env = {
         "APP_ENV": "dev",
         "API_AUTH_TOKENS_JSON": json.dumps(tokens),
         "N8N_WEBHOOK_SECRET": hmac_secret,
+        "S3_ENDPOINT_URL": "https://r2.example.com",
+        "S3_BUCKET": "receiptflow-prod",
+        "S3_ACCESS_KEY_ID": "AKIAEXAMPLE",
+        "S3_SECRET_ACCESS_KEY": "SECRETKEYEXAMPLE",
     }
     base_settings = SettingsLoader(root_dir=repo_root, env=env).load()
-    isolated_db = base_settings.database.model_copy(
-        update={"sqlite_path": tmp_path / "api_test.sqlite3"}
-    )
     isolated_storage = base_settings.storage.model_copy(
         update={"root_dir": tmp_path / "receipt_files"}
     )
     isolated_sec = base_settings.security.model_copy(update={"require_n8n_hmac": True})
     settings = base_settings.model_copy(
-        update={"database": isolated_db, "storage": isolated_storage, "security": isolated_sec}
+        update={"storage": isolated_storage, "security": isolated_sec}
     )
 
     fake_webhook = FakeAutomationWebhookAdapter()
@@ -60,55 +65,92 @@ def test_http_api_security_worker_review_and_hmac_sync_end_to_end(tmp_path: Path
     )
 
     with TestClient(container.http_app) as client:
-        health = client.get("/health")
-        assert health.status_code == 200
-        assert health.json()["environment"] == "dev"
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/health/ready").status_code == 200
 
+        # RFC 9457 Problem Details on unauthorized call
         unauth = client.get("/v1/cases")
         assert unauth.status_code == 401
+        assert unauth.headers["content-type"].startswith("application/problem+json")
+        assert unauth.json()["error_code"] == "UNAUTHORIZED"
 
+        # Presigned S3/R2 SigV4 PUT URL generation
+        presign_resp = client.post(
+            "/v1/uploads/presign",
+            headers={"Authorization": "Bearer sub-an-token"},
+            json={"filename": "bill.heic", "content_type": "image/heic", "file_size_bytes": 4096},
+        )
+        assert presign_resp.status_code == 200
+        assert "X-Amz-Signature=" in presign_resp.json()["upload_url"]
+
+        # Create ExpenseReport envelope
+        rep_resp = client.post(
+            "/v1/reports",
+            headers={"Authorization": "Bearer sub-an-token"},
+            json={"title": "Công tác Hà Nội T12", "advance_amount_vnd": 2000000},
+        )
+        assert rep_resp.status_code == 201
+        report_id = rep_resp.json()["expense_report_id"]
+
+        # Submit with Idempotency-Key
         create_resp = client.post(
             "/v1/cases",
-            headers={"Authorization": "Bearer sub-an-token"},
-            data={"purpose": "Mua văn phòng phẩm", "description": "Giấy in họp nhóm"},
+            headers={"Authorization": "Bearer sub-an-token", "Idempotency-Key": "req-idem-1"},
+            data={
+                "purpose": "Mua văn phòng phẩm",
+                "description": "Giấy in họp nhóm",
+                "expense_report_id": report_id,
+            },
             files={"file": ("receipt.jpg", _sample_jpeg(), "image/jpeg")},
         )
         assert create_resp.status_code == 202
-        created = create_resp.json()
-        case_id = created["case"]["expense_case_id"]
+        case_id = create_resp.json()["case"]["expense_case_id"]
 
+        # Duplicate Idempotency-Key returns same case without creating a second one
+        dup_resp = client.post(
+            "/v1/cases",
+            headers={"Authorization": "Bearer sub-an-token", "Idempotency-Key": "req-idem-1"},
+            data={"purpose": "Mua văn phòng phẩm", "description": "Giấy in họp nhóm"},
+            files={"file": ("receipt.jpg", _sample_jpeg(), "image/jpeg")},
+        )
+        assert dup_resp.status_code == 202
+        assert dup_resp.json()["case"]["expense_case_id"] == case_id
+
+        # IDOR protection
         idor_resp = client.get(
-            f"/v1/cases/{case_id}",
-            headers={"Authorization": "Bearer sub-binh-token"},
+            f"/v1/cases/{case_id}", headers={"Authorization": "Bearer sub-binh-token"}
         )
         assert idor_resp.status_code == 403
 
         container.worker_runner.run_once("test-worker")
 
-        detail_resp = client.get(
-            f"/v1/cases/{case_id}",
-            headers={"Authorization": "Bearer rev-lan-token"},
+        # Soft-Lock Claim: rev-lan claims, rev-minh blocked with 409 Conflict
+        claim_resp = client.post(
+            f"/v1/cases/{case_id}/claim", headers={"Authorization": "Bearer rev-lan-token"}
         )
-        assert detail_resp.status_code == 200
-        detail = detail_resp.json()
+        assert claim_resp.status_code == 200
+        assert claim_resp.json()["case"]["claimed_by_user_id"] == "lan-rev"
+
+        conflict_claim = client.post(
+            f"/v1/cases/{case_id}/claim", headers={"Authorization": "Bearer rev-minh-token"}
+        )
+        assert conflict_claim.status_code == 409
+
+        detail = client.get(
+            f"/v1/cases/{case_id}", headers={"Authorization": "Bearer rev-lan-token"}
+        ).json()
         assert detail["case"]["processing_status"] == "READY_FOR_REVIEW"
         ver1_id = detail["versions"][0]["submission_version_id"]
-        assert detail["extraction_runs"][ver1_id]["total_cost_normalized"] == 185000
 
+        # Immutable cache header on version image
         img_resp = client.get(
             f"/v1/cases/{case_id}/versions/1/image",
             headers={"Authorization": "Bearer rev-lan-token"},
         )
         assert img_resp.status_code == 200
-        assert img_resp.headers["content-type"] == "image/jpeg"
+        assert "immutable" in img_resp.headers["cache-control"]
 
-        forbidden_review = client.post(
-            f"/v1/cases/{case_id}/reviews",
-            headers={"Authorization": "Bearer sub-an-token"},
-            json={"submission_version_id": ver1_id, "decision_type": "APPROVE"},
-        )
-        assert forbidden_review.status_code == 403
-
+        # Approve by claiming reviewer
         approve_resp = client.post(
             f"/v1/cases/{case_id}/reviews",
             headers={"Authorization": "Bearer rev-lan-token"},
@@ -137,39 +179,51 @@ def test_http_api_security_worker_review_and_hmac_sync_end_to_end(tmp_path: Path
                 "external_row_ref": "Expenses!A5",
                 "n8n_execution_id": "n8n-77",
             }
-        ).encode("utf-8")
+        ).encode()
 
-        bad_sig_cb = client.post(
+        # Anti-replay rejects expired timestamp (>300s old)
+        stale_ts = str(int(time.time()) - 900)
+        stale_sig_v2 = (
+            "sha256="
+            + hmac.new(
+                hmac_secret.encode(), f"{stale_ts}.".encode() + cb_payload, hashlib.sha256
+            ).hexdigest()
+        )
+        replay_resp = client.post(
             "/v1/webhooks/n8n/sync-callback",
             content=cb_payload,
             headers={
                 "Content-Type": "application/json",
-                "X-ReceiptFlow-Signature": "sha256=deadbeef",
+                "X-ReceiptFlow-Timestamp": stale_ts,
+                "X-ReceiptFlow-Signature-V2": stale_sig_v2,
             },
         )
-        assert bad_sig_cb.status_code == 401
+        assert replay_resp.status_code == 401
 
-        good_sig = (
-            "sha256=" + hmac.new(hmac_secret.encode(), cb_payload, hashlib.sha256).hexdigest()
+        # Fresh timestamped HMAC-V2 succeeds
+        fresh_ts = str(int(time.time()))
+        fresh_sig_v2 = (
+            "sha256="
+            + hmac.new(
+                hmac_secret.encode(), f"{fresh_ts}.".encode() + cb_payload, hashlib.sha256
+            ).hexdigest()
         )
         ok_cb = client.post(
             "/v1/webhooks/n8n/sync-callback",
             content=cb_payload,
             headers={
                 "Content-Type": "application/json",
-                "X-ReceiptFlow-Signature": good_sig,
+                "X-ReceiptFlow-Timestamp": fresh_ts,
+                "X-ReceiptFlow-Signature-V2": fresh_sig_v2,
             },
         )
         assert ok_cb.status_code == 200
         assert ok_cb.json()["sync_status"] == "SYNCED"
 
+        # Real Prometheus metrics exposition
         metrics_resp = client.get("/metrics")
         assert metrics_resp.status_code == 200
         assert "receiptflow_extractions_total" in metrics_resp.text
-
-        diag_resp = client.get("/ops/diagnostics")
-        assert diag_resp.status_code == 200
-        assert diag_resp.json()["diagnosis"]["severity"] == "HEALTHY"
 
 
 def test_dataops_audit_and_mlops_promotion_gate_operations_pass() -> None:

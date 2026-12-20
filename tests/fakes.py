@@ -26,6 +26,7 @@ from receiptflow.domain.value_objects import (
     RawStructuredExtraction,
     StoredReceiptImage,
 )
+from receiptflow.ports.automation import SinkDispatchResult
 from receiptflow.ports.repositories import CaseAggregateSnapshot
 
 
@@ -346,6 +347,15 @@ class FakeAutomationWebhookAdapter:
             raise ExternalDependencyError("n8n webhook unreachable")
         self.dispatched.append(event)
         return f"n8n-exec-{len(self.dispatched)}"
+
+    async def dispatch_event_async(self, event: OutboxEvent) -> SinkDispatchResult:
+        exec_id = self.dispatch_event(event)
+        return SinkDispatchResult(
+            target_system="N8N_WEBHOOK",
+            external_row_ref=None,
+            execution_id=exec_id,
+            is_direct_final_sync=False,
+        )
 
 
 class FakeDatasetManifestAdapter:

@@ -398,6 +398,7 @@ auto-ocr/
 │   ├── architecture/PROJECT_DESIGN.md
 │   ├── decisions/                # ADR 0001–0004
 │   ├── runbooks/                 # xử lý sự cố (API ngừng, lỗi đồng bộ, lộ key)
+│   └── quality/CHANGE_REVIEW.md  # checklist review PR
 ├── src/receiptflow/
 │   ├── domain/                   # thực thể, máy trạng thái, chuẩn hóa, chỉ số, các engine Ops
 │   ├── ports/                    # hợp đồng Protocol (driving và driven)

@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 EnvironmentName = Literal["dev", "staging", "production"]
-ServiceRole = Literal["unified", "api", "worker"]
+ServiceRole = Literal["unified", "api", "worker", "worker-extraction", "worker-outbox"]
 
 
 class RuntimeMetaSettings(BaseModel):
@@ -54,11 +54,10 @@ class SecuritySettings(BaseModel):
 
 
 class DatabaseSettings(BaseModel):
-    """Relational persistence settings across SQLite dev fallback or PostgreSQL."""
+    """Relational persistence settings for zero-Docker memory dev or PostgreSQL 16."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    backend: Literal["sqlite", "postgres"] = "sqlite"
-    sqlite_path: Path = Path("data/receiptflow_dev.sqlite3")
+    backend: Literal["memory", "postgres"] = "memory"
     database_url: str | None = None
     connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
     pool_min_size: int = Field(default=1, ge=1, le=100)
@@ -73,36 +72,50 @@ class DatabaseSettings(BaseModel):
 
 
 class StorageSettings(BaseModel):
-    """Receipt image storage plus geometry compression settings."""
+    """Receipt media storage plus optional S3/R2 SigV4 presigner settings."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    backend: Literal["local"] = "local"
+    backend: Literal["local", "s3"] = "local"
     root_dir: Path
     max_image_side_px: int = Field(default=1600, ge=256, le=4096)
     jpeg_quality: int = Field(default=88, ge=50, le=100)
     min_sharpness_score: float = Field(default=45.0, ge=0.0)
+    s3_endpoint_url: str | None = None
+    s3_bucket: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    s3_region: str = "auto"
 
 
 class WorkerSettings(BaseModel):
-    """Background extraction job queue plus transactional outbox polling bounds."""
+    """Concurrent extraction worker, outbox dispatcher, STP policy bounds."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    poll_interval_seconds: float = Field(default=1.0, gt=0.05, le=60.0)
-    job_lease_seconds: int = Field(default=60, ge=10, le=600)
+    poll_interval_seconds: float = Field(default=2.0, gt=0.05, le=60.0)
+    job_lease_seconds: int = Field(default=90, ge=10, le=600)
+    heartbeat_interval_seconds: float = Field(default=25.0, gt=1.0, le=120.0)
     max_job_attempts: int = Field(default=3, ge=1, le=10)
+    extraction_concurrency: int = Field(default=20, ge=1, le=100)
+    outbox_concurrency: int = Field(default=10, ge=1, le=100)
     outbox_batch_size: int = Field(default=20, ge=1, le=200)
     outbox_lease_seconds: int = Field(default=45, ge=10, le=600)
     max_outbox_attempts: int = Field(default=5, ge=1, le=20)
+    auto_approve_enabled: bool = False
+    auto_approve_limit_vnd: int = Field(default=200000, ge=0)
+    tier1_approval_limit_vnd: int = Field(default=5000000, ge=0)
 
 
 class AutomationSettings(BaseModel):
-    """Outbound n8n webhook endpoints plus timeout policy."""
+    """Outbound direct Google Sheets sink plus optional n8n webhook endpoints."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     approved_sync_webhook_url: str = Field(min_length=1)
     change_request_webhook_url: str = Field(min_length=1)
     timeout_seconds: float = Field(default=10.0, gt=0.0, le=120.0)
     max_retries: int = Field(default=2, ge=0, le=5)
+    google_sheets_spreadsheet_id: str | None = None
+    google_sheets_sheet_name: str = "Expenses"
+    google_sheets_access_token: str | None = None
 
 
 class ResourcePathsSettings(BaseModel):

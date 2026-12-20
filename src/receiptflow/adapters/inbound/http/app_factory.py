@@ -1,15 +1,26 @@
-"""FastAPI application factory assembling routers, CORS, static UI, lifecycle hooks."""
+"""FastAPI application factory assembling ORJSON, async lifespan, routers, static UI."""
 
-from collections.abc import AsyncIterator, Callable
+import inspect
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, ORJSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from receiptflow.adapters.inbound.http.middleware import register_middleware_and_handlers
+
+LifecycleHook = Callable[[], None] | Callable[[], Awaitable[None]]
+
+
+async def _run_hook(hook: LifecycleHook | None) -> None:
+    if hook is None:
+        return
+    res = hook()
+    if inspect.isawaitable(res):
+        await res
 
 
 def create_http_app(
@@ -18,22 +29,25 @@ def create_http_app(
     cors_origins: tuple[str, ...],
     routers: tuple[APIRouter, ...],
     web_dir: Path | None = None,
-    on_startup: Callable[[], None] | None = None,
-    on_shutdown: Callable[[], None] | None = None,
+    on_startup: LifecycleHook | None = None,
+    on_shutdown: LifecycleHook | None = None,
 ) -> FastAPI:
-    """Construct configured FastAPI instance without leaking global state."""
+    """Construct configured FastAPI instance with ORJSONResponse without global state."""
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        if on_startup is not None:
-            on_startup()
+        await _run_hook(on_startup)
         try:
             yield
         finally:
-            if on_shutdown is not None:
-                on_shutdown()
+            await _run_hook(on_shutdown)
 
-    app = FastAPI(title=title, version="0.1.0", lifespan=lifespan)
+    app = FastAPI(
+        title=title,
+        version="0.2.0",
+        lifespan=lifespan,
+        default_response_class=ORJSONResponse,
+    )
     if cors_origins:
         app.add_middleware(
             CORSMiddleware,
