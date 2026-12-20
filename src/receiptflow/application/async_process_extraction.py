@@ -3,13 +3,13 @@
 import asyncio
 import logging
 from contextlib import suppress
-from datetime import UTC, datetime
 from decimal import Decimal
 
 from receiptflow.application.extraction_artifacts import (
     build_manual_fallback_run,
     build_stp_approval_artifacts,
     build_succeeded_extraction_run,
+    utc_now_iso,
 )
 from receiptflow.domain.entities import Job, OutboxEvent, ReviewDecision
 from receiptflow.domain.enums import JobStatus, RiskFlag, SubmissionSourceKind
@@ -25,14 +25,11 @@ from receiptflow.ports.async_repositories import (
     ClaimedJobBundle,
 )
 from receiptflow.ports.deterministic_parsers import DeterministicReceiptParserPort
+from receiptflow.ports.master_data import AsyncMasterDataRepositoryPort
 from receiptflow.ports.storage import ReceiptStoragePort
 from receiptflow.ports.telemetry import TelemetryPort
 
 logger = logging.getLogger(__name__)
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class AsyncProcessExtractionUseCase:
@@ -51,6 +48,7 @@ class AsyncProcessExtractionUseCase:
         prompt_sha256: str,
         config_sha256: str,
         deterministic_parser: DeterministicReceiptParserPort | None = None,
+        master_data_repo: AsyncMasterDataRepositoryPort | None = None,
         telemetry: TelemetryPort | None = None,
         lease_seconds: int = 90,
         heartbeat_interval_seconds: float = 25.0,
@@ -66,6 +64,7 @@ class AsyncProcessExtractionUseCase:
         self._prompt_sha256 = prompt_sha256
         self._config_sha256 = config_sha256
         self._det_parser = deterministic_parser
+        self._master_data = master_data_repo
         self._telemetry = telemetry
         self._lease_seconds = lease_seconds
         self._heartbeat_sec = heartbeat_interval_seconds
@@ -73,7 +72,7 @@ class AsyncProcessExtractionUseCase:
 
     async def process_next_job(self, worker_id: str) -> bool:
         """Claim next job bundle executing fast-path or fenced Cloud AI pipeline."""
-        now_iso = _utc_now_iso()
+        now_iso = utc_now_iso()
         bundle = await self._queue.claim_next_job_bundle(worker_id, self._lease_seconds, now_iso)
         if bundle is None:
             return False
@@ -173,12 +172,11 @@ class AsyncProcessExtractionUseCase:
             reports = await self._repo.list_expense_reports(
                 submitter_user_id=bundle.case.submitter_user_id, limit=100
             )
-            matched_rep = next(
-                (r for r in reports if r.expense_report_id == bundle.case.expense_report_id),
-                None,
+            rep = next(
+                (r for r in reports if r.expense_report_id == bundle.case.expense_report_id), None
             )
-            if matched_rep is not None and matched_rep.advance_amount_vnd > Decimal("0"):
-                report_budget_vnd = matched_rep.advance_amount_vnd
+            if rep is not None and rep.advance_amount_vnd > Decimal("0"):
+                report_budget_vnd = rep.advance_amount_vnd
 
         verdict = self._policy.evaluate(
             base_total_cost_vnd=base_vnd,
@@ -188,8 +186,15 @@ class AsyncProcessExtractionUseCase:
             timestamp_present=bool(ts_norm),
             approved_report_budget_vnd=report_budget_vnd,
         )
+        if self._master_data is not None:
+            verdict = self._policy.apply_master_policies(
+                verdict,
+                await self._master_data.list_approval_policies(),
+                category_code=bundle.case.category_code,
+                base_total_cost_vnd=base_vnd,
+            )
         all_flags = tuple(dict.fromkeys((*verification.risk_flags, *verdict.policy_flags)))
-        done_iso = _utc_now_iso()
+        done_iso = utc_now_iso()
 
         run = build_succeeded_extraction_run(
             submission_version_id=bundle.version.submission_version_id,
@@ -253,7 +258,7 @@ class AsyncProcessExtractionUseCase:
     async def _handle_failure(
         self, bundle: ClaimedJobBundle, error_code: str, error_message: str, retryable: bool
     ) -> None:
-        now_iso = _utc_now_iso()
+        now_iso = utc_now_iso()
         backoff = self._retry_backoff * (2 ** max(0, bundle.job.attempt_count - 1))
         updated_job = await self._queue.reschedule_or_dead_letter(
             bundle.job,
@@ -287,8 +292,7 @@ class AsyncProcessExtractionUseCase:
     async def _lease_heartbeat_loop(self, job: Job, worker_id: str, stop_ev: asyncio.Event) -> None:
         while not stop_ev.is_set():
             await asyncio.sleep(self._heartbeat_sec)
-            if stop_ev.is_set():
-                break
-            await self._queue.renew_job_lease(
-                job.job_id, worker_id, job.lease_epoch, self._lease_seconds
-            )
+            if not stop_ev.is_set():
+                await self._queue.renew_job_lease(
+                    job.job_id, worker_id, job.lease_epoch, self._lease_seconds
+                )

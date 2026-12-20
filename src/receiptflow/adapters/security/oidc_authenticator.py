@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import threading
 import time
 import uuid
 from decimal import Decimal
@@ -14,6 +15,7 @@ import httpx
 from receiptflow.adapters.security.token_authenticator import TokenHmacAuthenticatorAdapter
 from receiptflow.domain.enums import UserRole
 from receiptflow.domain.exceptions import AuthenticationError
+from receiptflow.domain.security_guardrails import validate_outbound_url
 from receiptflow.domain.value_objects import AuthenticatedActor
 
 
@@ -46,21 +48,37 @@ class OidcCompositeAuthenticatorAdapter:
         default_role: UserRole = UserRole.SUBMITTER,
         default_approval_limit_vnd: Decimal = Decimal("500000000"),
         cache_ttl_seconds: float = 300.0,
+        max_cache_entries: int = 2048,
         http_client: httpx.Client | None = None,
     ) -> None:
         self._fallback = fallback
         self._oidc_enabled = oidc_enabled
         self._issuer = issuer.rstrip("/")
         self._audience = audience
-        self._userinfo_url = userinfo_url
+        self._userinfo_url = userinfo_url.strip()
+        if self._userinfo_url:
+            validate_outbound_url(self._userinfo_url, allow_private_network=True)
         self._hs256_secret = jwt_hs256_secret
         self._admin_groups = frozenset(g.casefold() for g in admin_groups)
         self._reviewer_groups = frozenset(g.casefold() for g in reviewer_groups)
         self._default_role = default_role
         self._default_limit = default_approval_limit_vnd
         self._cache_ttl = cache_ttl_seconds
+        self._max_cache = max(64, max_cache_entries)
+        self._cache_lock = threading.Lock()
         self._cache: dict[str, tuple[float, AuthenticatedActor]] = {}
         self._client = http_client or httpx.Client(timeout=5.0)
+
+    def _put_cache(self, raw_token: str, expires_at: float, actor: AuthenticatedActor) -> None:
+        with self._cache_lock:
+            if len(self._cache) >= self._max_cache:
+                now = time.monotonic()
+                for k in [k for k, (exp, _) in self._cache.items() if exp <= now]:
+                    del self._cache[k]
+                if len(self._cache) >= self._max_cache:
+                    for k in list(self._cache.keys())[: len(self._cache) // 2]:
+                        del self._cache[k]
+            self._cache[raw_token] = (expires_at, actor)
 
     def authenticate_bearer(self, authorization_header: str | None) -> AuthenticatedActor:
         """Verify OIDC JWT/UserInfo token when enabled, else delegate to static token map."""
@@ -71,21 +89,22 @@ class OidcCompositeAuthenticatorAdapter:
             raise AuthenticationError("Missing Bearer token in Authorization header")
         raw_token = authorization_header.removeprefix("Bearer ").strip()
 
-        cached = self._cache.get(raw_token)
         now = time.monotonic()
+        with self._cache_lock:
+            cached = self._cache.get(raw_token)
         if cached is not None and cached[0] > now:
             return cached[1]
 
         if raw_token.count(".") == 2 and self._hs256_secret:
             claims = self._verify_hs256_jwt(raw_token)
             actor = self._claims_to_actor(claims)
-            self._cache[raw_token] = (now + self._cache_ttl, actor)
+            self._put_cache(raw_token, now + self._cache_ttl, actor)
             return actor
 
         if self._userinfo_url:
             claims = self._fetch_userinfo(raw_token)
             actor = self._claims_to_actor(claims)
-            self._cache[raw_token] = (now + self._cache_ttl, actor)
+            self._put_cache(raw_token, now + self._cache_ttl, actor)
             return actor
 
         return self._fallback.authenticate_bearer(authorization_header)

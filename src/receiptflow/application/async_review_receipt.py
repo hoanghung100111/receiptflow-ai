@@ -27,6 +27,7 @@ from receiptflow.domain.normalization import ReceiptFieldNormalizer
 from receiptflow.domain.value_objects import AuthenticatedActor
 from receiptflow.ports.async_repositories import AsyncCaseRepositoryPort
 from receiptflow.ports.driving import ReviewDecisionInput
+from receiptflow.ports.ledger import AsyncLedgerPosterPort
 from receiptflow.ports.repositories import CaseAggregateSnapshot
 from receiptflow.ports.telemetry import TelemetryPort
 
@@ -44,11 +45,13 @@ class AsyncReviewReceiptUseCase:
         normalizer: ReceiptFieldNormalizer,
         *,
         telemetry: TelemetryPort | None = None,
+        ledger_poster: AsyncLedgerPosterPort | None = None,
         max_outbox_attempts: int = 5,
     ) -> None:
         self._repo = repo
         self._normalizer = normalizer
         self._telemetry = telemetry
+        self._ledger_poster = ledger_poster
         self._max_outbox_attempts = max_outbox_attempts
 
     async def submit_review(
@@ -216,6 +219,20 @@ class AsyncReviewReceiptUseCase:
         await self._repo.save_review_with_outbox(
             updated_case, decision, outbox_event, audit_event=audit
         )
+        if (
+            self._ledger_poster is not None
+            and payload.decision_type == DecisionType.APPROVE
+            and base_vnd is not None
+            and base_vnd > Decimal("0")
+        ):
+            await self._ledger_poster.post_approved_expense(
+                expense_case_id=updated_case.expense_case_id,
+                amount_vnd=base_vnd,
+                category_code=updated_case.category_code,
+                posted_by_user_id=actor.user_id,
+                idempotency_key=f"ledger:{updated_case.expense_case_id}:{latest_version.submission_version_id}",
+                description=f"Approved {updated_case.case_code} ({final_seller or 'vendor'})",
+            )
         if self._telemetry is not None:
             self._telemetry.record_review(
                 human_edited=len(edited_fields) > 0, decision_type=payload.decision_type.value

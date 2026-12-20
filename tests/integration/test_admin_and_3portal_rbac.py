@@ -103,7 +103,9 @@ def test_three_portal_rbac_analytics_and_admin_control_plane(tmp_path: Path) -> 
         assert dba_res.status_code == 200
         assert dba_res.json()["backend"] == "memory"
 
-        sse_res = client.get("/v1/events/stream?token=dev-admin-token&once=true")
+        tk_res = client.post("/v1/events/ticket", headers=adm_h)
+        assert tk_res.status_code == 200
+        sse_res = client.get(f"/v1/events/stream?ticket={tk_res.json()['ticket']}&once=true")
         assert sse_res.status_code == 200
         assert "event: summary" in sse_res.text
 

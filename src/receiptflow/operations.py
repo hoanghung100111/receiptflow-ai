@@ -198,3 +198,38 @@ def run_live_benchmark(
         split=split,
         unlock_final_test=unlock_final_test,
     )
+
+
+def run_email_ingestion(
+    settings: AppSettings,
+    *,
+    host: str,
+    username: str,
+    password: str,
+    port: int = 993,
+    mailbox: str = "INBOX",
+    limit: int = 20,
+) -> dict[str, object]:
+    """Poll AP IMAP inbox submitting unread invoice attachments as ExpenseCases."""
+    import asyncio
+
+    from receiptflow.adapters.outbound.ingestion.imap_email_inbox import ImapEmailInboxAdapter
+    from receiptflow.application.ingest_email_invoices import IngestEmailInvoicesUseCase
+    from receiptflow.bootstrap import build_application_container
+
+    container = build_application_container(settings, role="worker")
+    inbox = ImapEmailInboxAdapter(
+        host=host, username=username, password=password, port=port, mailbox=mailbox
+    )
+    uc = IngestEmailInvoicesUseCase(inbox=inbox, submission_port=container.submit_uc)
+
+    async def _execute() -> dict[str, object]:
+        from dataclasses import asdict
+
+        await container.persistence.initialize()
+        try:
+            return asdict(await uc.ingest_batch(limit=limit))
+        finally:
+            await container.persistence.close()
+
+    return asyncio.run(_execute())

@@ -9,8 +9,15 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import StreamingResponse
 
+from receiptflow.adapters.inbound.http.sse_broadcaster import (
+    SharedSpendSummaryCache,
+    SseTicketStore,
+)
 from receiptflow.adapters.outbound.observability.otel_prometheus_telemetry import (
     OtelPrometheusTelemetryAdapter,
+)
+from receiptflow.adapters.outbound.observability.soc_security_logger import (
+    DEFAULT_SOC_LOGGER,
 )
 from receiptflow.domain.enums import UserRole
 from receiptflow.domain.exceptions import AuthorizationError, ResourceNotFoundError
@@ -47,6 +54,8 @@ def build_admin_router(
     """Create role-gated router serving /v1/auth/me, /v1/analytics/*, /v1/admin/*."""
     router = APIRouter(prefix="/v1", tags=["portal-admin"])
     diagnostician = IncidentDiagnostician(slo_policy)
+    sse_tickets = SseTicketStore()
+    summary_cache = SharedSpendSummaryCache(ttl_seconds=2.5)
 
     @router.get("/auth/me")
     async def get_current_actor(
@@ -231,22 +240,41 @@ def build_admin_router(
             "indexes": [dict(r) for r in indexes],
         }
 
+    @router.get("/admin/soc-events")
+    async def list_soc_security_events(
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        actor = authenticator.authenticate_bearer(authorization)
+        if actor.role != UserRole.ADMIN:
+            raise AuthorizationError("SOC security event feed requires ADMIN role")
+        return {"items": DEFAULT_SOC_LOGGER.list_recent(limit=limit)}
+
+    @router.post("/events/ticket")
+    async def create_sse_ticket(
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        actor = authenticator.authenticate_bearer(authorization)
+        return {"ticket": sse_tickets.issue(actor.user_id), "ttl_seconds": 30}
+
     @router.get("/events/stream")
     async def stream_portal_events(
         request: Request,
-        token: Annotated[str | None, Query()] = None,
+        ticket: Annotated[str | None, Query()] = None,
         once: Annotated[bool, Query()] = False,
         authorization: Annotated[str | None, Header()] = None,
     ) -> StreamingResponse:
-        auth_header = authorization or (f"Bearer {token}" if token else None)
-        authenticator.authenticate_bearer(auth_header)
+        if ticket is not None:
+            sse_tickets.consume(ticket)
+        else:
+            authenticator.authenticate_bearer(authorization)
 
         async def _event_gen() -> AsyncIterator[str]:
             last_sig = ""
             while True:
                 if await request.is_disconnected():
                     break
-                summary = await repo.get_spend_summary()
+                summary = await summary_cache.get_or_refresh(repo.get_spend_summary)
                 sig = json.dumps(summary, sort_keys=True)
                 if sig != last_sig:
                     last_sig = sig

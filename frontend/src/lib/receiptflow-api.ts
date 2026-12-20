@@ -201,10 +201,26 @@ interface ReceiptFlowSessionState {
   setActor: (actor: ActorMe | null) => void
 }
 
+const SESSION_STORAGE_KEY = 'receiptflow_bearer_token'
+
+function getInitialToken(): string {
+  if (typeof window === 'undefined') return ''
+  const saved = window.sessionStorage.getItem(SESSION_STORAGE_KEY)
+  if (saved) return saved
+  const host = window.location.hostname
+  return host === 'localhost' || host === '127.0.0.1' ? 'dev-admin-token' : ''
+}
+
 export const useReceiptFlowSession = create<ReceiptFlowSessionState>((set) => ({
-  token: 'dev-admin-token',
+  token: getInitialToken(),
   actor: null,
-  setToken: (token) => set({ token }),
+  setToken: (token) => {
+    if (typeof window !== 'undefined') {
+      if (token) window.sessionStorage.setItem(SESSION_STORAGE_KEY, token)
+      else window.sessionStorage.removeItem(SESSION_STORAGE_KEY)
+    }
+    set({ token })
+  },
   setActor: (actor) => set({ actor }),
 }))
 
@@ -233,10 +249,15 @@ async function rfFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const receiptFlowApi = {
   getMe: () => rfFetch<ActorMe>('/v1/auth/me'),
-  listCases: (status = '') =>
-    rfFetch<{ items: ExpenseCaseSummary[]; next_cursor: string | null }>(
-      status ? `/v1/cases?processing_status=${encodeURIComponent(status)}` : '/v1/cases'
-    ),
+  listCases: (status = '', cursor = '') => {
+    const params = new URLSearchParams()
+    if (status) params.set('processing_status', status)
+    if (cursor) params.set('cursor', cursor)
+    const qs = params.toString()
+    return rfFetch<{ items: ExpenseCaseSummary[]; next_cursor: string | null }>(
+      qs ? `/v1/cases?${qs}` : '/v1/cases'
+    )
+  },
   getCase: (caseId: string) => rfFetch<CaseSnapshot>(`/v1/cases/${encodeURIComponent(caseId)}`),
   fetchImageBlobUrl: async (caseId: string, versionNumber: number): Promise<string> => {
     const token = useReceiptFlowSession.getState().token
@@ -286,6 +307,19 @@ export const receiptFlowApi = {
     rfFetch<{ extracted: boolean; outbox_dispatched: number }>('/v1/admin/workers/drain', {
       method: 'POST',
     }),
+  createSseTicket: () =>
+    rfFetch<{ ticket: string; ttl_seconds: number }>('/v1/events/ticket', { method: 'POST' }),
+  listSocEvents: () =>
+    rfFetch<{
+      items: Array<{
+        timestamp_utc: string
+        event_type: string
+        severity: string
+        path: string
+        source_ip: string
+        detail: string
+      }>
+    }>('/v1/admin/soc-events?limit=30'),
   listDepartments: () => rfFetch<{ items: DepartmentDto[] }>('/v1/admin/departments'),
   upsertDepartment: (payload: {
     department_code: string
@@ -331,15 +365,27 @@ export function useLivePortalEvents(onSummary: () => void): boolean {
 
   useEffect(() => {
     if (!token) return
-    const es = new EventSource(`/v1/events/stream?token=${encodeURIComponent(token)}`)
-    es.onopen = () => setConnected(true)
-    es.onerror = () => setConnected(false)
-    es.addEventListener('summary', () => {
-      onSummary()
-    })
+    let active = true
+    let es: EventSource | null = null
+    async function connect() {
+      try {
+        const { ticket } = await receiptFlowApi.createSseTicket()
+        if (!active) return
+        es = new EventSource(`/v1/events/stream?ticket=${encodeURIComponent(ticket)}`)
+        es.onopen = () => setConnected(true)
+        es.onerror = () => setConnected(false)
+        es.addEventListener('summary', () => {
+          onSummary()
+        })
+      } catch {
+        setConnected(false)
+      }
+    }
+    void connect()
     return () => {
+      active = false
       setConnected(false)
-      es.close()
+      es?.close()
     }
   }, [token, onSummary])
 

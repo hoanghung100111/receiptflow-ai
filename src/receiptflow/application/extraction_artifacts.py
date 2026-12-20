@@ -273,3 +273,10 @@ def build_manual_fallback_run(
         error_code=error_code,
         created_at=now_iso,
     )
+
+
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in ISO-8601 Zulu format."""
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

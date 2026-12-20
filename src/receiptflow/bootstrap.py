@@ -9,12 +9,14 @@ from fastapi import FastAPI
 
 from receiptflow.adapter_factories import (
     build_authenticator,
+    build_ledger_poster,
     build_lexicon,
     build_master_data_repo,
     build_persistence,
     build_pipeline_adapter,
     build_platform_meta,
     build_policy_engine,
+    build_rate_limiter,
     build_s3_presigner,
     build_storage,
     build_sync_sink,
@@ -42,9 +44,6 @@ from receiptflow.adapters.outbound.persistence.async_memory_repository import (
 from receiptflow.adapters.outbound.persistence.async_postgres_repository import (
     AsyncPostgresPersistenceAdapter,
 )
-from receiptflow.adapters.security.sliding_window_rate_limiter import (
-    SlidingWindowRateLimiterAdapter,
-)
 from receiptflow.application.async_dispatch_outbox import AsyncSyncWorkflowUseCase
 from receiptflow.application.async_process_extraction import AsyncProcessExtractionUseCase
 from receiptflow.application.async_review_receipt import AsyncReviewReceiptUseCase
@@ -56,6 +55,7 @@ from receiptflow.domain.telemetry_aggregator import TelemetryAggregator
 from receiptflow.domain.verification import ReceiptVerificationService
 from receiptflow.ports.ai_extraction import ExtractionPipelinePort
 from receiptflow.ports.automation import AsyncSyncSinkPort
+from receiptflow.ports.ledger import AsyncLedgerPosterPort
 
 __all__ = [
     "ApplicationContainer",
@@ -100,6 +100,8 @@ class ApplicationContainer:
     telemetry: TelemetryAggregator
     otel_telemetry: OtelPrometheusTelemetryAdapter
     persistence: AsyncInMemoryPersistenceAdapter | AsyncPostgresPersistenceAdapter
+    submit_uc: AsyncSubmitReceiptUseCase
+    ledger_poster: AsyncLedgerPosterPort
 
 
 def build_application_container(
@@ -112,6 +114,8 @@ def build_application_container(
     """Wire complete Hexagonal v2.0 async container for dev, staging, or production."""
     effective_role = role or settings.app.service_role
     persistence = build_persistence(settings)
+    master_data_repo = build_master_data_repo(persistence)
+    ledger_poster = build_ledger_poster(persistence)
     storage = build_storage(settings)
     lexicon = build_lexicon(settings)
     normalizer = ReceiptFieldNormalizer(
@@ -146,6 +150,7 @@ def build_application_container(
         prompt_sha256=settings.prompts_sha256,
         config_sha256=settings.config_sha256,
         deterministic_parser=CompositeDeterministicParserAdapter(),
+        master_data_repo=master_data_repo,
         telemetry=otel_telemetry,
         lease_seconds=settings.worker.job_lease_seconds,
         heartbeat_interval_seconds=settings.worker.heartbeat_interval_seconds,
@@ -154,6 +159,7 @@ def build_application_container(
         repo=persistence,
         normalizer=normalizer,
         telemetry=otel_telemetry,
+        ledger_poster=ledger_poster,
         max_outbox_attempts=settings.worker.max_outbox_attempts,
     )
     sync_uc = AsyncSyncWorkflowUseCase(
@@ -182,10 +188,7 @@ def build_application_container(
     worker_bridge = SyncWorkerBridge(extraction_worker, outbox_worker)
 
     authenticator = build_authenticator(settings)
-    rate_limiter = SlidingWindowRateLimiterAdapter(
-        enabled=settings.security.rate_limit_enabled,
-        window_seconds=settings.security.rate_limit_window_seconds,
-    )
+    rate_limiter = build_rate_limiter(settings)
     slo_policy = SloPolicy(**settings.ops.slo.model_dump())
 
     stop_event = asyncio.Event()
@@ -255,7 +258,7 @@ def build_application_container(
         ),
         build_master_data_router(
             authenticator=authenticator,
-            master_data_repo=build_master_data_repo(persistence),
+            master_data_repo=master_data_repo,
         ),
     )
 
@@ -268,6 +271,7 @@ def build_application_container(
         on_shutdown=_stop_hooks,
         problem_type_base_uri=settings.server.problem_type_base_uri,
         rate_limit_retry_after_seconds=settings.server.rate_limit_retry_after_seconds,
+        expose_openapi_docs=(settings.app.environment != "production"),
     )
     return ApplicationContainer(
         http_app=http_app,
@@ -277,4 +281,6 @@ def build_application_container(
         telemetry=aggregator,
         otel_telemetry=otel_telemetry,
         persistence=persistence,
+        submit_uc=submit_uc,
+        ledger_poster=ledger_poster,
     )

@@ -1,9 +1,11 @@
 """Expense policy routing engine deciding Straight-Through Processing or escalation tier."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
 from receiptflow.domain.enums import RiskFlag
+from receiptflow.domain.master_data import ApprovalPolicyRecord
 
 _HIGH_SEVERITY_DUPLICATE_FLAGS: frozenset[RiskFlag] = frozenset(
     {
@@ -90,4 +92,35 @@ class ExpensePolicyEngine:
             should_auto_approve=can_stp,
             required_approval_tier=tier,
             policy_flags=tuple(extra_flags),
+        )
+
+    def apply_master_policies(
+        self,
+        verdict: PolicyRoutingVerdict,
+        policies: Sequence[ApprovalPolicyRecord],
+        *,
+        category_code: str,
+        base_total_cost_vnd: Decimal | None,
+    ) -> PolicyRoutingVerdict:
+        """Overlay active Portal 3 ApprovalPolicyRecord rules onto base routing verdict."""
+        if base_total_cost_vnd is None:
+            return verdict
+        cat = category_code.strip().upper()
+        matched = [
+            p
+            for p in policies
+            if p.is_active
+            and p.category_code.upper() == cat
+            and base_total_cost_vnd >= p.min_amount_vnd
+            and (p.max_amount_vnd is None or base_total_cost_vnd <= p.max_amount_vnd)
+        ]
+        if not matched:
+            return verdict
+        rule = max(matched, key=lambda p: p.required_tier)
+        tier = max(verdict.required_approval_tier, rule.required_tier)
+        can_stp = verdict.should_auto_approve and rule.auto_approve_allowed
+        return PolicyRoutingVerdict(
+            should_auto_approve=can_stp,
+            required_approval_tier=tier,
+            policy_flags=verdict.policy_flags,
         )

@@ -33,6 +33,7 @@ def create_http_app(
     on_shutdown: LifecycleHook | None = None,
     problem_type_base_uri: str = "https://receiptflow.internal/errors",
     rate_limit_retry_after_seconds: int = 60,
+    expose_openapi_docs: bool = True,
 ) -> FastAPI:
     """Construct configured FastAPI instance with JSONResponse without global state."""
 
@@ -49,6 +50,9 @@ def create_http_app(
         version="0.2.0",
         lifespan=lifespan,
         default_response_class=JSONResponse,
+        docs_url="/docs" if expose_openapi_docs else None,
+        redoc_url="/redoc" if expose_openapi_docs else None,
+        openapi_url="/openapi.json" if expose_openapi_docs else None,
     )
     if cors_origins:
         app.add_middleware(
@@ -90,7 +94,9 @@ def create_http_app(
 
             @app.get("/{full_path:path}", include_in_schema=False)
             def serve_spa_fallback(full_path: str) -> FileResponse:
-                if full_path.startswith(("v1/", "health", "ready", "metrics", "ops/")):
+                if full_path.startswith(
+                    ("v1/", "health", "ready", "metrics", "ops/", "docs", "redoc", "openapi.json")
+                ):
                     raise HTTPException(status_code=404, detail="API endpoint not found")
                 candidate = (spa_dir / full_path).resolve()
                 if str(candidate).startswith(str(spa_dir.resolve())) and candidate.is_file():

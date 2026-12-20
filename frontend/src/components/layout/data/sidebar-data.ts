@@ -6,7 +6,6 @@ import {
   Settings,
   ShieldCheck,
   UserCog,
-  Users,
   Wrench,
 } from 'lucide-react'
 import { type SidebarData } from '../types'
@@ -51,13 +50,8 @@ export const sidebarData: SidebarData = {
       ],
     },
     {
-      title: 'Governance & Directory',
+      title: 'Governance & Settings',
       items: [
-        {
-          title: 'Users & Roles',
-          url: '/users',
-          icon: Users,
-        },
         {
           title: 'Settings',
           icon: Settings,
