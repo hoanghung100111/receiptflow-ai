@@ -1,0 +1,29 @@
+groups:
+  - name: receiptflow_sre_and_soc
+    rules:
+      - alert: ReceiptFlowHighErrorBurnRate
+        expr: rate(receiptflow_extraction_total{outcome="failed"}[5m]) > 0.05
+        for: 3m
+        labels:
+          severity: critical
+          domain: sre
+        annotations:
+          summary: "High extraction failure rate detected (>5% over 5m)"
+
+      - alert: ReceiptFlowExtractionLatencyP95Breach
+        expr: histogram_quantile(0.95, rate(receiptflow_extraction_latency_ms_bucket[5m])) > 6000
+        for: 5m
+        labels:
+          severity: warning
+          domain: sre
+        annotations:
+          summary: "Extraction P95 latency exceeded 6000ms SLO"
+
+      - alert: ReceiptFlowSocAuthAnomaly
+        expr: increase(http_requests_total{status=~"401|403|429"}[5m]) > 30
+        for: 2m
+        labels:
+          severity: high
+          domain: soc
+        annotations:
+          summary: "Possible brute-force or BFLA/IDOR probe (>30 401/403/429 in 5m)"

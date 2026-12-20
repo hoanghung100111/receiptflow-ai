@@ -51,6 +51,22 @@ class S3SigV4Presigner:
             expires_in_seconds=expires_in_seconds,
         )
 
+    def presign_get(
+        self,
+        storage_key: str,
+        *,
+        expires_in_seconds: int = 300,
+        now_utc: datetime | None = None,
+    ) -> PresignedUrlResult:
+        """Generate a short-lived SigV4 presigned GET URL for stateless object read."""
+        url = self._sign("GET", storage_key, expires_in_seconds, now_utc or datetime.now(UTC))
+        return PresignedUrlResult(
+            url=url,
+            method="GET",
+            storage_key=storage_key,
+            expires_in_seconds=expires_in_seconds,
+        )
+
     def _sign(self, method: str, key: str, expires: int, now_dt: datetime) -> str:
         parsed = urlparse(self._endpoint)
         host = parsed.netloc

@@ -167,6 +167,15 @@ export function FinancePortal() {
             <Button
               variant='outline'
               size='sm'
+              disabled={!hasAccess}
+              onClick={() => void receiptFlowApi.downloadMisaCsv().catch((e: unknown) => toast.error(String(e)))}
+            >
+              <Download className='mr-1.5 h-4 w-4' />
+              Export MISA CSV
+            </Button>
+            <Button
+              variant='outline'
+              size='sm'
               disabled={!hasAccess || filteredCases.length === 0}
               onClick={() => exportCasesToCsv(filteredCases)}
             >
