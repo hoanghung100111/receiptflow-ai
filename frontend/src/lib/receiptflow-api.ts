@@ -152,6 +152,36 @@ export interface DbaHealthDto {
   }>
 }
 
+export interface DepartmentDto {
+  department_id: string
+  department_code: string
+  department_name: string
+  monthly_budget_vnd: string
+  is_active: boolean
+}
+
+export interface DirectoryUserDto {
+  user_id: string
+  email: string
+  full_name: string
+  role: UserRole
+  approval_limit_vnd: string
+  department_id: string | null
+  is_active: boolean
+}
+
+export interface ApprovalPolicyDto {
+  policy_id: string
+  department_id: string | null
+  category_code: string
+  min_amount_vnd: string
+  max_amount_vnd: string | null
+  required_tier: number
+  auto_approve_allowed: boolean
+  sla_hours: number
+  is_active: boolean
+}
+
 export interface AdminOutboxDto {
   outbox_event_id: string
   event_type: string
@@ -255,6 +285,43 @@ export const receiptFlowApi = {
   drainWorkers: () =>
     rfFetch<{ extracted: boolean; outbox_dispatched: number }>('/v1/admin/workers/drain', {
       method: 'POST',
+    }),
+  listDepartments: () => rfFetch<{ items: DepartmentDto[] }>('/v1/admin/departments'),
+  upsertDepartment: (payload: {
+    department_code: string
+    department_name: string
+    monthly_budget_vnd: string
+  }) =>
+    rfFetch<DepartmentDto>('/v1/admin/departments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  listUsers: () => rfFetch<{ items: DirectoryUserDto[] }>('/v1/admin/users'),
+  upsertUser: (payload: {
+    email: string
+    full_name: string
+    role: UserRole
+    approval_limit_vnd: string
+  }) =>
+    rfFetch<DirectoryUserDto>('/v1/admin/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  listPolicies: () => rfFetch<{ items: ApprovalPolicyDto[] }>('/v1/admin/policies'),
+  upsertPolicy: (payload: {
+    category_code: string
+    min_amount_vnd: string
+    max_amount_vnd: string | null
+    required_tier: number
+    auto_approve_allowed: boolean
+    sla_hours: number
+  }) =>
+    rfFetch<ApprovalPolicyDto>('/v1/admin/policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
 }
 

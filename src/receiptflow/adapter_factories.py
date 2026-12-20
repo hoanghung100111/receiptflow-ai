@@ -25,6 +25,12 @@ from receiptflow.adapters.outbound.persistence.async_memory_repository import (
 from receiptflow.adapters.outbound.persistence.async_postgres_repository import (
     AsyncPostgresPersistenceAdapter,
 )
+from receiptflow.adapters.outbound.persistence.memory_master_data_repository import (
+    AsyncInMemoryMasterDataAdapter,
+)
+from receiptflow.adapters.outbound.persistence.postgres_master_data_repository import (
+    AsyncPostgresMasterDataAdapter,
+)
 from receiptflow.adapters.outbound.sinks.chat_notifier import (
     ChatNotificationAdapter,
     CompositeSyncSinkAdapter,
@@ -32,14 +38,19 @@ from receiptflow.adapters.outbound.sinks.chat_notifier import (
 from receiptflow.adapters.outbound.sinks.direct_google_sheets import (
     DirectGoogleSheetsSyncAdapter,
 )
+from receiptflow.adapters.outbound.storage.local_receipt_storage import (
+    LocalReceiptStorageAdapter,
+)
 from receiptflow.adapters.outbound.storage.s3_sigv4_storage import S3SigV4Presigner
 from receiptflow.adapters.security.oidc_authenticator import OidcCompositeAuthenticatorAdapter
 from receiptflow.adapters.security.token_authenticator import TokenHmacAuthenticatorAdapter
 from receiptflow.config.settings import AppSettings
+from receiptflow.domain.policy_engine import ExpensePolicyConfig, ExpensePolicyEngine
 from receiptflow.domain.spatial_layout import SpatialLayoutBuilder
 from receiptflow.domain.value_objects import NormalizationLexicon
 from receiptflow.ports.ai_extraction import ExtractionPipelinePort
 from receiptflow.ports.automation import AsyncSyncSinkPort
+from receiptflow.ports.master_data import AsyncMasterDataRepositoryPort
 
 
 def build_lexicon(settings: AppSettings) -> NormalizationLexicon:
@@ -116,6 +127,15 @@ def build_persistence(
     return AsyncInMemoryPersistenceAdapter()
 
 
+def build_master_data_repo(
+    persistence: AsyncInMemoryPersistenceAdapter | AsyncPostgresPersistenceAdapter,
+) -> AsyncMasterDataRepositoryPort:
+    """Construct matching Master Data CRUD adapter for active persistence backend."""
+    if isinstance(persistence, AsyncPostgresPersistenceAdapter):
+        return AsyncPostgresMasterDataAdapter(persistence)
+    return AsyncInMemoryMasterDataAdapter()
+
+
 def build_sync_sink(settings: AppSettings) -> AsyncSyncSinkPort:
     """Select DirectGoogleSheetsSyncAdapter or HttpN8nWebhookAdapter with optional Chat alerts."""
     auto = settings.automation
@@ -189,6 +209,33 @@ def build_authenticator(settings: AppSettings) -> OidcCompositeAuthenticatorAdap
         admin_groups=settings.security.oidc_admin_groups,
         reviewer_groups=settings.security.oidc_reviewer_groups,
         default_approval_limit_vnd=Decimal(settings.security.default_approval_limit_vnd),
+    )
+
+
+def build_storage(settings: AppSettings) -> LocalReceiptStorageAdapter:
+    """Instantiate local media storage adapter bounded by settings."""
+    return LocalReceiptStorageAdapter(
+        root_dir=settings.storage.root_dir,
+        max_image_side_px=settings.storage.max_image_side_px,
+        max_image_pixels=settings.storage.max_image_pixels,
+        max_pdf_pages=settings.storage.max_pdf_pages,
+        jpeg_quality=settings.storage.jpeg_quality,
+        max_upload_bytes=settings.server.max_upload_bytes,
+        allowed_mime_types=settings.server.allowed_mime_types,
+    )
+
+
+def build_policy_engine(settings: AppSettings) -> ExpensePolicyEngine:
+    """Instantiate deterministic STP and 2-way pre-spend policy engine."""
+    return ExpensePolicyEngine(
+        ExpensePolicyConfig(
+            auto_approve_enabled=settings.worker.auto_approve_enabled,
+            auto_approve_limit_vnd=Decimal(settings.worker.auto_approve_limit_vnd),
+            tier1_approval_limit_vnd=Decimal(settings.worker.tier1_approval_limit_vnd),
+            prespend_budget_tolerance_ratio=Decimal(
+                str(settings.worker.prespend_budget_tolerance_ratio)
+            ),
+        )
     )
 
 
