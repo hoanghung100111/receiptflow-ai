@@ -320,6 +320,20 @@ export const receiptFlowApi = {
         detail: string
       }>
     }>('/v1/admin/soc-events?limit=30'),
+  downloadMisaCsv: async () => {
+    const token = useReceiptFlowSession.getState().token
+    const resp = await fetch('/v1/accounting/export/misa-csv', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!resp.ok) throw new Error(`MISA CSV export failed (${resp.status})`)
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'receiptflow_misa_export.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+  },
   listDepartments: () => rfFetch<{ items: DepartmentDto[] }>('/v1/admin/departments'),
   upsertDepartment: (payload: {
     department_code: string

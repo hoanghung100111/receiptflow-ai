@@ -22,6 +22,7 @@ from receiptflow.adapter_factories import (
     build_sync_sink,
     configure_logging,
 )
+from receiptflow.adapters.inbound.http.accounting_router import build_accounting_router
 from receiptflow.adapters.inbound.http.admin_router import build_admin_router
 from receiptflow.adapters.inbound.http.app_factory import create_http_app
 from receiptflow.adapters.inbound.http.cases_router import build_cases_router
@@ -260,6 +261,7 @@ def build_application_container(
             authenticator=authenticator,
             master_data_repo=master_data_repo,
         ),
+        build_accounting_router(authenticator=authenticator, repo=persistence),
     )
 
     http_app = create_http_app(

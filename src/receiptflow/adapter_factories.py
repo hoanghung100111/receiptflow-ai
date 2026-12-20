@@ -42,10 +42,6 @@ from receiptflow.adapters.outbound.sinks.chat_notifier import (
 from receiptflow.adapters.outbound.sinks.direct_google_sheets import (
     DirectGoogleSheetsSyncAdapter,
 )
-from receiptflow.adapters.outbound.storage.local_receipt_storage import (
-    LocalReceiptStorageAdapter,
-)
-from receiptflow.adapters.outbound.storage.s3_sigv4_storage import S3SigV4Presigner
 from receiptflow.adapters.security.oidc_authenticator import OidcCompositeAuthenticatorAdapter
 from receiptflow.adapters.security.postgres_rate_limiter import PostgresUnloggedRateLimiterAdapter
 from receiptflow.adapters.security.sliding_window_rate_limiter import (
@@ -61,6 +57,9 @@ from receiptflow.ports.automation import AsyncSyncSinkPort
 from receiptflow.ports.ledger import AsyncLedgerPosterPort
 from receiptflow.ports.master_data import AsyncMasterDataRepositoryPort
 from receiptflow.ports.security import RateLimiterPort
+from receiptflow.storage_factory import build_s3_presigner, build_storage
+
+__all__ = ["build_s3_presigner", "build_storage"]
 
 
 def build_lexicon(settings: AppSettings) -> NormalizationLexicon:
@@ -183,20 +182,6 @@ def build_sync_sink(settings: AppSettings) -> AsyncSyncSinkPort:
     return primary
 
 
-def build_s3_presigner(settings: AppSettings) -> S3SigV4Presigner | None:
-    """Instantiate SigV4 presigner when S3/R2 bucket credentials are configured."""
-    st = settings.storage
-    if st.s3_endpoint_url and st.s3_bucket and st.s3_access_key_id and st.s3_secret_access_key:
-        return S3SigV4Presigner(
-            endpoint_url=st.s3_endpoint_url,
-            bucket=st.s3_bucket,
-            access_key_id=st.s3_access_key_id,
-            secret_access_key=st.s3_secret_access_key,
-            region=st.s3_region,
-        )
-    return None
-
-
 def configure_logging(level: str = "INFO") -> None:
     """Configure structured root logging once per process."""
     logging.basicConfig(
@@ -228,19 +213,6 @@ def build_authenticator(settings: AppSettings) -> OidcCompositeAuthenticatorAdap
         admin_groups=settings.security.oidc_admin_groups,
         reviewer_groups=settings.security.oidc_reviewer_groups,
         default_approval_limit_vnd=Decimal(settings.security.default_approval_limit_vnd),
-    )
-
-
-def build_storage(settings: AppSettings) -> LocalReceiptStorageAdapter:
-    """Instantiate local media storage adapter bounded by settings."""
-    return LocalReceiptStorageAdapter(
-        root_dir=settings.storage.root_dir,
-        max_image_side_px=settings.storage.max_image_side_px,
-        max_image_pixels=settings.storage.max_image_pixels,
-        max_pdf_pages=settings.storage.max_pdf_pages,
-        jpeg_quality=settings.storage.jpeg_quality,
-        max_upload_bytes=settings.server.max_upload_bytes,
-        allowed_mime_types=settings.server.allowed_mime_types,
     )
 
 
