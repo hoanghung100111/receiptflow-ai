@@ -2,7 +2,6 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, Query
@@ -10,7 +9,7 @@ from fastapi import APIRouter, Header, Query
 from receiptflow.adapters.outbound.observability.otel_prometheus_telemetry import (
     OtelPrometheusTelemetryAdapter,
 )
-from receiptflow.domain.enums import CaseProcessingStatus, UserRole
+from receiptflow.domain.enums import UserRole
 from receiptflow.domain.exceptions import AuthorizationError
 from receiptflow.domain.incident_diagnostician import IncidentDiagnostician, SloPolicy
 from receiptflow.ports.async_repositories import (
@@ -66,61 +65,7 @@ def build_admin_router(
         actor = authenticator.authenticate_bearer(authorization)
         if actor.role not in (UserRole.REVIEWER, UserRole.ADMIN):
             raise AuthorizationError("Finance analytics requires REVIEWER or ADMIN role")
-
-        page = await repo.list_cases_page(limit=200)
-        status_counts: dict[str, int] = {}
-        category_totals: dict[str, Decimal] = {}
-        total_approved_vnd = Decimal("0")
-        total_pending_vnd = Decimal("0")
-        stp_auto_approved_count = 0
-        risk_flagged_count = 0
-        edited_reviews = 0
-        total_reviews = 0
-
-        for item in page.items:
-            st = item.processing_status.value
-            status_counts[st] = status_counts.get(st, 0) + 1
-            snap = await repo.get_case_snapshot(item.expense_case_id)
-            if snap is None or not snap.versions:
-                continue
-            latest_vid = snap.versions[-1].submission_version_id
-            run = snap.extraction_runs.get(latest_vid)
-            dec = snap.review_decisions.get(latest_vid)
-            if run and run.risk_flags:
-                risk_flagged_count += 1
-            if dec is not None:
-                total_reviews += 1
-                if dec.edited_fields:
-                    edited_reviews += 1
-                if dec.reviewer_user_id == "SYSTEM_STP_AUTO":
-                    stp_auto_approved_count += 1
-            amount_vnd = (
-                dec.base_total_cost_vnd
-                if (dec and dec.base_total_cost_vnd is not None)
-                else (run.base_total_cost_vnd if run and run.base_total_cost_vnd else Decimal("0"))
-            )
-            cat = item.category_code or "GENERAL"
-            category_totals[cat] = category_totals.get(cat, Decimal("0")) + amount_vnd
-            if item.processing_status == CaseProcessingStatus.APPROVED:
-                total_approved_vnd += amount_vnd
-            elif item.processing_status in (
-                CaseProcessingStatus.SUBMITTED,
-                CaseProcessingStatus.EXTRACTING,
-                CaseProcessingStatus.READY_FOR_REVIEW,
-            ):
-                total_pending_vnd += amount_vnd
-
-        correction_rate = round(edited_reviews / total_reviews, 4) if total_reviews else 0.0
-        return {
-            "total_cases": len(page.items),
-            "total_approved_vnd": str(total_approved_vnd),
-            "total_pending_vnd": str(total_pending_vnd),
-            "stp_auto_approved_count": stp_auto_approved_count,
-            "risk_flagged_count": risk_flagged_count,
-            "human_correction_rate": correction_rate,
-            "status_counts": status_counts,
-            "category_totals_vnd": {k: str(v) for k, v in sorted(category_totals.items())},
-        }
+        return await repo.get_spend_summary()
 
     @router.get("/admin/overview")
     async def get_admin_overview(

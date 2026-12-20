@@ -3,6 +3,7 @@
 import logging
 import sys
 
+from receiptflow.adapters.outbound.ai_cloud.circuit_breaker import ProviderCircuitBreaker
 from receiptflow.adapters.outbound.ai_cloud.cloud_llm_vlm_adapters import (
     CloudDirectVlmPipelineAdapter,
     CloudStructuredLlmAdapter,
@@ -80,7 +81,13 @@ def build_pipeline_adapter(
             prompt_template=settings.prompts["extract_spatial_ocr"],
         )
 
-    with_fallback = FallbackExtractionPipelineAdapter(primary, fallback=direct_vlm)
+    breaker = ProviderCircuitBreaker(
+        failure_threshold=pipes.circuit_breaker_failure_threshold,
+        recovery_timeout_seconds=pipes.circuit_breaker_recovery_seconds,
+    )
+    with_fallback = FallbackExtractionPipelineAdapter(
+        primary, fallback=direct_vlm, circuit_breaker=breaker
+    )
     return PrivacyGatedPipelineAdapter(with_fallback, is_external_cloud=True)
 
 

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 
+from receiptflow.adapters.outbound.ai_cloud.circuit_breaker import ProviderCircuitBreaker
 from receiptflow.domain.exceptions import DatasetPolicyViolationError, ExternalDependencyError
 from receiptflow.domain.value_objects import PipelineExecutionOutput
 from receiptflow.ports.ai_extraction import ExtractionPipelinePort
@@ -59,15 +60,17 @@ class PrivacyGatedPipelineAdapter:
 
 
 class FallbackExtractionPipelineAdapter:
-    """Executes primary extraction pipeline failing over to secondary on retryable outages."""
+    """Executes primary extraction pipeline failing over to secondary with circuit breaker."""
 
     def __init__(
         self,
         primary: ExtractionPipelinePort,
         fallback: ExtractionPipelinePort | None = None,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
         self._primary = primary
         self._fallback = fallback
+        self._breaker = circuit_breaker
 
     @property
     def pipeline_code(self) -> str:
@@ -75,10 +78,24 @@ class FallbackExtractionPipelineAdapter:
         return self._primary.pipeline_code
 
     def execute(self, image_bytes: bytes, mime_type: str) -> PipelineExecutionOutput:
-        """Attempt primary pipeline failing over to secondary when retryable outage occurs."""
+        """Attempt primary pipeline failing fast via circuit breaker to secondary on outages."""
+        if self._breaker is not None and not self._breaker.allow_request():
+            if self._fallback is not None:
+                logger.warning(
+                    "Circuit OPEN for '%s'; failing fast to '%s'",
+                    self._primary.pipeline_code,
+                    self._fallback.pipeline_code,
+                )
+                return self._fallback.execute(image_bytes, mime_type)
+            raise ExternalDependencyError(
+                f"Circuit OPEN for pipeline '{self._primary.pipeline_code}'", retryable=True
+            )
+
         try:
-            return self._primary.execute(image_bytes, mime_type)
+            result = self._primary.execute(image_bytes, mime_type)
         except ExternalDependencyError as exc:
+            if exc.retryable and self._breaker is not None:
+                self._breaker.record_failure()
             if not exc.retryable or self._fallback is None:
                 raise
             logger.warning(
@@ -88,3 +105,7 @@ class FallbackExtractionPipelineAdapter:
                 self._fallback.pipeline_code,
             )
             return self._fallback.execute(image_bytes, mime_type)
+
+        if self._breaker is not None:
+            self._breaker.record_success()
+        return result

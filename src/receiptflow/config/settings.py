@@ -152,6 +152,7 @@ class WorkerSettings(BaseModel):
     extraction_heartbeat_path: Path = Path("/tmp/receiptflow_worker_extraction.json")
     outbox_heartbeat_path: Path = Path("/tmp/receiptflow_worker_outbox.json")
     healthcheck_max_age_seconds: float = Field(default=35.0, gt=1.0, le=600.0)
+    shutdown_grace_seconds: float = Field(default=25.0, ge=1.0, le=300.0)
 
 
 class AutomationSettings(BaseModel):

@@ -4,9 +4,10 @@ import asyncio
 from dataclasses import replace
 from decimal import Decimal
 
-from receiptflow.adapters.outbound.persistence.async_memory_queue import (
-    AsyncInMemoryQueueMixin,
+from receiptflow.adapters.outbound.persistence.async_memory_analytics import (
+    AsyncMemoryAnalyticsMixin,
 )
+from receiptflow.adapters.outbound.persistence.async_memory_queue import AsyncInMemoryQueueMixin
 from receiptflow.adapters.outbound.persistence.async_postgres_repository import (
     decode_case_cursor,
     encode_case_cursor,
@@ -28,7 +29,7 @@ from receiptflow.ports.async_repositories import CaseListPage
 from receiptflow.ports.repositories import CaseAggregateSnapshot
 
 
-class AsyncInMemoryPersistenceAdapter(AsyncInMemoryQueueMixin):
+class AsyncInMemoryPersistenceAdapter(AsyncInMemoryQueueMixin, AsyncMemoryAnalyticsMixin):
     """Zero-Docker async repository for fast TDD unit tests plus local dev mode."""
 
     def __init__(self) -> None:
@@ -295,6 +296,3 @@ class AsyncInMemoryPersistenceAdapter(AsyncInMemoryQueueMixin):
         ]
         items.sort(key=lambda r: r.created_at, reverse=True)
         return tuple(items[:limit])
-
-    async def list_audit_events(self, expense_case_id: str) -> tuple[AuditEvent, ...]:
-        return tuple(self.audits.get(expense_case_id, []))

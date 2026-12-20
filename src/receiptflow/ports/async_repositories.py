@@ -154,6 +154,9 @@ class AsyncCaseRepositoryPort(Protocol):
     async def list_audit_events(self, expense_case_id: str) -> tuple[AuditEvent, ...]:
         """Return chronological audit trail entries for an ExpenseCase."""
 
+    async def get_spend_summary(self) -> dict[str, Any]:
+        """Return single-query aggregated spend metrics without N+1 case fetches."""
+
 
 class AsyncJobQueuePort(Protocol):
     """Fenced asynchronous PostgreSQL job queue supporting step checkpoints plus LISTEN."""
