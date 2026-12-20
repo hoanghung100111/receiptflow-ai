@@ -81,10 +81,6 @@ class LocalReceiptStorageAdapter:
         mime = "application/xml" if storage_key.endswith(".xml") else "image/jpeg"
         return target.read_bytes(), mime
 
-    def build_download_url(self, expense_case_id: str, version_number: int) -> str:
-        """Return canonical relative API media download path."""
-        return f"/v1/cases/{expense_case_id}/versions/{version_number}/image"
-
     def _persist_prepared(
         self,
         prepared: PreparedReceiptMedia,

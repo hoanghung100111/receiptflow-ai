@@ -1,21 +1,28 @@
 """Unit tests covering failure branches, rate limiting, MLOps gate blocks, SRE PAGE alerts."""
 
+import asyncio
+
 import pytest
 from tests.fakes import (
     FakeAutomationWebhookAdapter,
     FakeDatasetManifestAdapter,
     FakeExtractionPipelineAdapter,
-    InMemoryPersistenceAdapter,
     InMemoryReceiptStorageAdapter,
 )
 
+from receiptflow.adapters.outbound.observability.otel_prometheus_telemetry import (
+    OtelPrometheusTelemetryAdapter,
+)
+from receiptflow.adapters.outbound.persistence.async_memory_repository import (
+    AsyncInMemoryPersistenceAdapter,
+)
 from receiptflow.adapters.security.sliding_window_rate_limiter import (
     SlidingWindowRateLimiterAdapter,
 )
-from receiptflow.application.dispatch_outbox import SyncWorkflowUseCase
-from receiptflow.application.review_receipt import ReviewCommand, ReviewReceiptUseCase
+from receiptflow.application.async_dispatch_outbox import AsyncSyncWorkflowUseCase
+from receiptflow.application.async_review_receipt import AsyncReviewReceiptUseCase
+from receiptflow.application.async_submit_receipt import AsyncSubmitReceiptUseCase
 from receiptflow.application.run_benchmark import RunBenchmarkUseCase
-from receiptflow.application.submit_receipt import SubmitReceiptUseCase
 from receiptflow.domain.data_quality_auditor import DataOpsBounds, DataQualityAuditor
 from receiptflow.domain.entities import OutboxEvent
 from receiptflow.domain.enums import DecisionType, OutboxEventType, OutboxStatus, UserRole
@@ -36,6 +43,7 @@ from receiptflow.domain.value_objects import (
     ManifestRecord,
     NormalizationLexicon,
 )
+from receiptflow.ports.driving import ReviewDecisionInput
 
 
 def _min_lexicon() -> NormalizationLexicon:
@@ -103,81 +111,96 @@ def test_sliding_window_rate_limiter_enforces_quota() -> None:
 
 
 def test_use_case_negative_validation_conflict_and_outbox_retry_paths() -> None:
-    db = InMemoryPersistenceAdapter()
-    storage = InMemoryReceiptStorageAdapter()
-    telemetry = TelemetryAggregator()
-    submit_uc = SubmitReceiptUseCase(repo=db, storage=storage)
-    review_uc = ReviewReceiptUseCase(repo=db, telemetry=telemetry)
-    sub = AuthenticatedActor("u1", UserRole.SUBMITTER)
-    rev = AuthenticatedActor("r1", UserRole.REVIEWER)
+    async def _run() -> None:
+        db = AsyncInMemoryPersistenceAdapter()
+        await db.initialize()
+        storage = InMemoryReceiptStorageAdapter()
+        telemetry = OtelPrometheusTelemetryAdapter(aggregator=TelemetryAggregator())
+        normalizer = ReceiptFieldNormalizer(_min_lexicon())
+        submit_uc = AsyncSubmitReceiptUseCase(repo=db, storage=storage, telemetry=telemetry)
+        review_uc = AsyncReviewReceiptUseCase(repo=db, normalizer=normalizer, telemetry=telemetry)
+        sub = AuthenticatedActor("u1", UserRole.SUBMITTER)
+        rev = AuthenticatedActor("r1", UserRole.REVIEWER)
 
-    with pytest.raises(ValidationDomainError):
-        submit_uc.submit_new_case(
-            actor=sub, image_bytes=b"img", mime_type="image/jpeg", purpose="   ", description=""
+        with pytest.raises(ValidationDomainError):
+            await submit_uc.submit_new_case(
+                actor=sub,
+                image_bytes=b"img",
+                mime_type="image/jpeg",
+                purpose="   ",
+                description="",
+            )
+
+        with pytest.raises(ResourceNotFoundError):
+            await submit_uc.resubmit_version(
+                actor=sub, expense_case_id="missing", image_bytes=b"img", mime_type="image/jpeg"
+            )
+
+        snap = await submit_uc.submit_new_case(
+            actor=sub,
+            image_bytes=b"img",
+            mime_type="image/jpeg",
+            purpose="Ăn trưa",
+            description="",
         )
+        cid = snap.case.expense_case_id
+        vid = snap.versions[0].submission_version_id
+        db.cases[cid] = db.cases[cid].mark_ready_for_review("2026-11-30T10:00:05Z")
 
-    with pytest.raises(ResourceNotFoundError):
-        submit_uc.resubmit_version(
-            actor=sub, expense_case_id="missing", image_bytes=b"img", mime_type="image/jpeg"
+        with pytest.raises(ConflictDomainError):
+            await review_uc.submit_review(
+                actor=rev,
+                payload=ReviewDecisionInput(
+                    expense_case_id=cid,
+                    submission_version_id="stale-version",
+                    decision_type=DecisionType.APPROVE,
+                ),
+            )
+
+        with pytest.raises(ValidationDomainError):
+            await review_uc.submit_review(
+                actor=rev,
+                payload=ReviewDecisionInput(
+                    expense_case_id=cid,
+                    submission_version_id=vid,
+                    decision_type=DecisionType.REQUEST_CHANGES,
+                    change_request_message="   ",
+                ),
+            )
+
+        with pytest.raises(ValidationDomainError):
+            await review_uc.submit_review(
+                actor=rev,
+                payload=ReviewDecisionInput(
+                    expense_case_id=cid,
+                    submission_version_id=vid,
+                    decision_type=DecisionType.APPROVE,
+                ),
+            )
+
+        failing_webhook = FakeAutomationWebhookAdapter(should_fail=True)
+        sync_uc = AsyncSyncWorkflowUseCase(
+            repo=db, outbox=db, sink=failing_webhook, telemetry=telemetry
         )
-
-    snap = submit_uc.submit_new_case(
-        actor=sub, image_bytes=b"img", mime_type="image/jpeg", purpose="Ăn trưa", description=""
-    )
-    cid = snap.case.expense_case_id
-    vid = snap.versions[0].submission_version_id
-    db.cases[cid] = db.cases[cid].mark_ready_for_review("2026-11-30T10:00:05Z")
-
-    with pytest.raises(ConflictDomainError):
-        review_uc.submit_review(
-            actor=rev,
-            command=ReviewCommand(
-                expense_case_id=cid,
-                submission_version_id="stale-version",
-                decision_type=DecisionType.APPROVE,
-            ),
+        db.outbox["ev-fail"] = OutboxEvent(
+            outbox_event_id="ev-fail",
+            event_type=OutboxEventType.CASE_APPROVED_FOR_SYNC,
+            expense_case_id=cid,
+            submission_version_id=vid,
+            idempotency_key="k1",
+            payload={},
+            event_status=OutboxStatus.PENDING,
+            attempt_count=0,
+            max_attempts=3,
+            available_at="2026-11-30T00:00:00Z",
+            locked_until=None,
+            last_error=None,
+            created_at="2026-11-30T00:00:00Z",
+            dispatched_at=None,
         )
+        assert await sync_uc.dispatch_pending_outbox("wrk-out", limit=5) == 0
 
-    with pytest.raises(ValidationDomainError):
-        review_uc.submit_review(
-            actor=rev,
-            command=ReviewCommand(
-                expense_case_id=cid,
-                submission_version_id=vid,
-                decision_type=DecisionType.REQUEST_CHANGES,
-                change_request_message="   ",
-            ),
-        )
-
-    with pytest.raises(ValidationDomainError):
-        review_uc.submit_review(
-            actor=rev,
-            command=ReviewCommand(
-                expense_case_id=cid,
-                submission_version_id=vid,
-                decision_type=DecisionType.APPROVE,
-            ),
-        )
-
-    failing_webhook = FakeAutomationWebhookAdapter(should_fail=True)
-    sync_uc = SyncWorkflowUseCase(repo=db, outbox=db, webhook=failing_webhook, telemetry=telemetry)
-    db.outbox["ev-fail"] = OutboxEvent(
-        outbox_event_id="ev-fail",
-        event_type=OutboxEventType.CASE_APPROVED_FOR_SYNC,
-        expense_case_id=cid,
-        submission_version_id=vid,
-        idempotency_key="k1",
-        payload={},
-        event_status=OutboxStatus.PENDING,
-        attempt_count=0,
-        max_attempts=3,
-        available_at="2026-11-30T00:00:00Z",
-        locked_until=None,
-        last_error=None,
-        created_at="2026-11-30T00:00:00Z",
-        dispatched_at=None,
-    )
-    assert sync_uc.dispatch_pending_outbox(limit=5) == 0
+    asyncio.run(_run())
 
     field = ManifestFieldGroundTruth("SHOP", "shop", True, True)
     rec = ManifestRecord(

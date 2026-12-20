@@ -1,4 +1,4 @@
-"""Outbound accounting sink plus n8n automation webhook port protocols."""
+"""Outbound accounting sink plus n8n automation webhook port protocol."""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -14,13 +14,6 @@ class SinkDispatchResult:
     external_row_ref: str | None = None
     execution_id: str | None = None
     is_direct_final_sync: bool = False
-
-
-class AutomationWebhookPort(Protocol):
-    """Synchronous webhook port retained for legacy adapters."""
-
-    def dispatch_event(self, event: OutboxEvent) -> str | None:
-        """POST signed webhook payload returning execution reference if provided."""
 
 
 class AsyncSyncSinkPort(Protocol):

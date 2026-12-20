@@ -239,7 +239,9 @@ class AsyncInMemoryPersistenceAdapter(AsyncInMemoryQueueMixin):
 
         self.jobs[job.job_id] = replace(
             existing,
-            job_status=JobStatus.SUCCEEDED,
+            job_status=JobStatus.DEAD_LETTER
+            if job.job_status == JobStatus.DEAD_LETTER
+            else JobStatus.SUCCEEDED,
             locked_until=None,
             locked_by=None,
             updated_at=extraction_run.created_at,

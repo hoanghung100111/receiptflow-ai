@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, Header, Query, Response, UploadFile
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from receiptflow.adapters.inbound.http.schemas import (
     CreateExpenseReportRequest,
@@ -105,7 +105,7 @@ def build_cases_router(
         expense_report_id: Annotated[str | None, Form()] = None,
         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
         authorization: Annotated[str | None, Header()] = None,
-    ) -> ORJSONResponse:
+    ) -> JSONResponse:
         actor = authenticator.authenticate_bearer(authorization)
         rate_limiter.check_quota(f"submit:{actor.user_id}", submit_limit_per_min)
         raw_bytes = await read_bounded_upload_chunks(
@@ -121,7 +121,7 @@ def build_cases_router(
             expense_report_id=expense_report_id,
             idempotency_key=idempotency_key,
         )
-        return ORJSONResponse(status_code=202, content=serialize_case_snapshot(snapshot))
+        return JSONResponse(status_code=202, content=serialize_case_snapshot(snapshot))
 
     @router.get("/cases")
     async def list_cases(
@@ -183,7 +183,7 @@ def build_cases_router(
         expense_case_id: str,
         file: Annotated[UploadFile, File(...)],
         authorization: Annotated[str | None, Header()] = None,
-    ) -> ORJSONResponse:
+    ) -> JSONResponse:
         actor = authenticator.authenticate_bearer(authorization)
         rate_limiter.check_quota(f"submit:{actor.user_id}", submit_limit_per_min)
         raw_bytes = await read_bounded_upload_chunks(
@@ -195,7 +195,7 @@ def build_cases_router(
             image_bytes=raw_bytes,
             mime_type=file.content_type or "image/jpeg",
         )
-        return ORJSONResponse(status_code=202, content=serialize_case_snapshot(snapshot))
+        return JSONResponse(status_code=202, content=serialize_case_snapshot(snapshot))
 
     @router.post("/cases/{expense_case_id}/withdraw")
     async def withdraw_case(

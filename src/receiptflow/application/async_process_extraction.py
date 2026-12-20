@@ -268,7 +268,7 @@ class AsyncProcessExtractionUseCase:
                 error_code=error_code,
                 now_iso=now_iso,
             )
-            await self._repo.save_extraction_outcome(fallback_case, fallback_run, bundle.job)
+            await self._repo.save_extraction_outcome(fallback_case, fallback_run, updated_job)
 
     async def _lease_heartbeat_loop(self, job: Job, worker_id: str, stop_ev: asyncio.Event) -> None:
         while not stop_ev.is_set():
