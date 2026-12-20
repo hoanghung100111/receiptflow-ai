@@ -4,6 +4,7 @@ import base64
 from pathlib import Path
 from typing import Any
 
+from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -70,26 +71,33 @@ class AsyncPostgresPersistenceAdapter(
         dsn: str,
         migrations_dir: Path,
         *,
+        direct_dsn: str | None = None,
         min_size: int = 1,
         max_size: int = 10,
         timeout_seconds: float = 5.0,
     ) -> None:
         self._dsn = dsn
+        self._direct_dsn = direct_dsn or dsn
         self._migrations_dir = migrations_dir
+        conn_kwargs: dict[str, Any] = {"row_factory": dict_row}
+        if direct_dsn and direct_dsn != dsn:
+            conn_kwargs["prepare_threshold"] = None
         self._pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
             conninfo=dsn,
             min_size=min_size,
             max_size=max_size,
             timeout=timeout_seconds,
-            kwargs={"row_factory": dict_row},
+            kwargs=conn_kwargs,
             open=False,
         )
 
     async def initialize(self) -> None:
-        """Open async connection pool running advisory-locked SQL migrations."""
+        """Open async pool running advisory-locked SQL migrations via direct session DSN."""
         await self._pool.open(wait=True)
-        async with self._pool.connection() as conn:
-            await apply_postgres_migrations(conn, self._migrations_dir)
+        async with await AsyncConnection.connect(
+            self._direct_dsn, row_factory=dict_row
+        ) as mig_conn:
+            await apply_postgres_migrations(mig_conn, self._migrations_dir)
 
     async def close(self) -> None:
         """Close underlying async connection pool gracefully."""

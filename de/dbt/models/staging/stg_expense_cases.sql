@@ -16,7 +16,7 @@ SELECT
     rd.final_seller,
     rd.final_currency,
     COALESCE(rd.base_total_cost_vnd, er.base_total_cost_vnd, 0) AS effective_amount_vnd,
-    COALESCE(jsonb_array_length(rd.edited_fields_json), 0) AS edited_field_count,
+    COALESCE(jsonb_array_length(rd.edited_fields), 0) AS edited_field_count,
     er.pipeline_code,
     er.estimated_cost_usd
 FROM public.expense_case AS ec

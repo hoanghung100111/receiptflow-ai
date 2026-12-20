@@ -44,3 +44,31 @@ def test_dbt_models_and_de_compose_overlay_exist_with_required_services() -> Non
     compose_text = (ROOT / "docker" / "docker-compose.de.yml").read_text(encoding="utf-8")
     for service in ("wal_level=logical", "redpanda:", "debezium-connect:", "minio:", "airflow:"):
         assert service in compose_text
+
+
+def test_dba_production_configs_and_zero_sum_ledger_migration_exist() -> None:
+    pg_conf = (ROOT / "configs" / "postgres" / "postgresql.conf").read_text(encoding="utf-8")
+    for setting in (
+        "wal_level = logical",
+        "statement_timeout",
+        "lock_timeout",
+        "max_slot_wal_keep_size",
+        "pg_stat_statements",
+    ):
+        assert setting in pg_conf
+
+    pgb = (ROOT / "configs" / "postgres" / "pgbouncer.ini").read_text(encoding="utf-8")
+    assert "pool_mode = transaction" in pgb
+
+    mig2 = (ROOT / "migrations" / "0002_enterprise_master_ledger_and_dba_tuning.sql").read_text(
+        encoding="utf-8"
+    )
+    for token in (
+        "CREATE TABLE IF NOT EXISTS department",
+        "CREATE TABLE IF NOT EXISTS app_user",
+        "CREATE TABLE IF NOT EXISTS approval_policy",
+        "CREATE TABLE IF NOT EXISTS ledger_entry",
+        "enforce_ledger_journal_zero_sum",
+        "fillfactor = 80",
+    ):
+        assert token in mig2

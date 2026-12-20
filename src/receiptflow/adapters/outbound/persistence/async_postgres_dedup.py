@@ -130,11 +130,11 @@ class AsyncPostgresDedupMixin:
                             ec.processing_status,
                             COALESCE(ec.category_code, 'GENERAL') AS category_code,
                             COALESCE(rd.base_total_cost_vnd, er.base_total_cost_vnd, 0) AS amt_vnd,
-                            (er.risk_flags_json IS NOT NULL
-                             AND jsonb_array_length(er.risk_flags_json) > 0) AS has_risk,
+                            (er.risk_flags IS NOT NULL
+                             AND jsonb_array_length(er.risk_flags) > 0) AS has_risk,
                             (rd.review_decision_id IS NOT NULL) AS is_reviewed,
-                            (rd.edited_fields_json IS NOT NULL
-                             AND jsonb_array_length(rd.edited_fields_json) > 0) AS is_edited,
+                            (rd.edited_fields IS NOT NULL
+                             AND jsonb_array_length(rd.edited_fields) > 0) AS is_edited,
                             (rd.reviewer_user_id = 'SYSTEM_STP_AUTO') AS is_stp
                         FROM expense_case ec
                         LEFT JOIN submission_version sv
