@@ -320,6 +320,27 @@ export const receiptFlowApi = {
         detail: string
       }>
     }>('/v1/admin/soc-events?limit=30'),
+  validateMst: (taxId: string) =>
+    rfFetch<{ tax_id: string; is_valid: boolean; is_branch: boolean; reason: string }>(
+      `/v1/accounting/validate-mst/${encodeURIComponent(taxId)}`
+    ),
+  generateVietQr: (payload: {
+    bank_bin: string
+    account_number: string
+    amount_vnd: string
+    reference: string
+  }) =>
+    rfFetch<{
+      bank_bin: string
+      account_number: string
+      amount_vnd: string
+      reference: string
+      emv_qr_payload: string
+    }>('/v1/accounting/vietqr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   downloadMisaCsv: async () => {
     const token = useReceiptFlowSession.getState().token
     const resp = await fetch('/v1/accounting/export/misa-csv', {

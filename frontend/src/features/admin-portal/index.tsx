@@ -35,6 +35,7 @@ import { PortalSessionSwitcher } from '@/components/layout/portal-session-switch
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { MasterDataPanel } from './master-data-panel'
+import { SocEventsPanel } from './soc-events-panel'
 
 const DE_STAGES = [
   { title: '1. PostgreSQL 16 WAL', sub: 'PgBouncer Tx Pool + Direct LISTEN' },
@@ -271,6 +272,8 @@ export function AdminPortal() {
             </Card>
 
             <MasterDataPanel />
+
+            <SocEventsPanel />
 
             <div className='grid grid-cols-1 gap-6 lg:grid-cols-2'>
               <Card>

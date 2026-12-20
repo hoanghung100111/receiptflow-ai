@@ -44,12 +44,17 @@ import { PortalSessionSwitcher } from '@/components/layout/portal-session-switch
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { ReviewCaseSheet } from '@/features/shared/review-case-sheet'
+import { VietQrPayoutDialog } from './vietqr-payout-dialog'
 
 export function FinancePortal() {
   const token = useReceiptFlowSession((s) => s.token)
   const actor = useReceiptFlowSession((s) => s.actor)
   const [summary, setSummary] = useState<SpendSummaryDto | null>(null)
   const [cases, setCases] = useState<ExpenseCaseSummary[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [compactRows, setCompactRows] = useState(false)
+  const [focusedIdx, setFocusedIdx] = useState(0)
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [categoryFilter, setCategoryFilter] = useState('ALL')
   const [tierFilter, setTierFilter] = useState('ALL')
@@ -69,6 +74,7 @@ export function FinancePortal() {
       ])
       setSummary(sum)
       setCases(list.items)
+      setNextCursor(list.next_cursor)
       setSelectedIds([])
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load finance portal')
@@ -94,6 +100,61 @@ export function FinancePortal() {
       )
     })
   }, [cases, categoryFilter, tierFilter, searchQuery])
+
+  async function handleLoadMore() {
+    if (!nextCursor) return
+    setLoadingMore(true)
+    try {
+      const page = await receiptFlowApi.listCases(
+        statusFilter === 'ALL' ? '' : statusFilter,
+        nextCursor
+      )
+      setCases((prev) => [...prev, ...page.items])
+      setNextCursor(page.next_cursor)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Load more failed')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!hasAccess || selectedCaseId || filteredCases.length === 0) return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault()
+        setFocusedIdx((i) => Math.min(filteredCases.length - 1, i + 1))
+      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        setFocusedIdx((i) => Math.max(0, i - 1))
+      } else if (e.key === 'Enter') {
+        const target = filteredCases[focusedIdx]
+        if (target) setSelectedCaseId(target.expense_case_id)
+      } else if (e.key === 'a') {
+        const target = filteredCases[focusedIdx]
+        if (!target || target.processing_status !== 'READY_FOR_REVIEW') return
+        e.preventDefault()
+        void (async () => {
+          try {
+            const snap = await receiptFlowApi.getCase(target.expense_case_id)
+            const latest = snap.versions[snap.versions.length - 1]
+            await receiptFlowApi.submitReview(target.expense_case_id, {
+              submission_version_id: latest.submission_version_id,
+              decision_type: 'APPROVE',
+            })
+            toast.success(`Quick-approved ${target.case_code}`)
+            await loadData()
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Quick approve failed')
+          }
+        })()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [hasAccess, selectedCaseId, filteredCases, focusedIdx, loadData])
 
   const chartData = Object.entries(summary?.category_totals_vnd ?? {}).map(([name, val]) => ({
     name,
@@ -164,6 +225,7 @@ export function FinancePortal() {
                 Approve Selected ({selectedIds.length})
               </Button>
             )}
+            {hasAccess && <VietQrPayoutDialog />}
             <Button
               variant='outline'
               size='sm'
@@ -300,6 +362,21 @@ export function FinancePortal() {
                         <SelectItem value='2'>Tier 2</SelectItem>
                       </SelectContent>
                     </Select>
+                    <Button
+                      variant='ghost'
+                      size='sm'
+                      className='h-8 text-xs'
+                      onClick={() => setCompactRows((v) => !v)}
+                    >
+                      {compactRows ? 'Comfortable' : 'Compact'}
+                    </Button>
+                  </div>
+                  <div className='text-[11px] text-muted-foreground'>
+                    Keyboard: <kbd className='rounded border px-1'>J</kbd>/
+                    <kbd className='rounded border px-1'>K</kbd> navigate ·{' '}
+                    <kbd className='rounded border px-1'>Enter</kbd> inspect ·{' '}
+                    <kbd className='rounded border px-1'>A</kbd> quick-approve ·{' '}
+                    <kbd className='rounded border px-1'>⌘K</kbd> commands
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -322,32 +399,35 @@ export function FinancePortal() {
                           </TableCell>
                         </TableRow>
                       ) : (
-                        filteredCases.map((c) => {
+                        filteredCases.map((c, idx) => {
                           const selectable = c.processing_status === 'READY_FOR_REVIEW'
+                          const isFocused = idx === focusedIdx
+                          const pad = compactRows ? 'py-1.5' : ''
                           return (
                             <TableRow
                               key={c.expense_case_id}
-                              className='cursor-pointer'
+                              className={`cursor-pointer ${isFocused ? 'bg-muted/70' : ''}`}
+                              onMouseEnter={() => setFocusedIdx(idx)}
                               onClick={() => setSelectedCaseId(c.expense_case_id)}
                             >
-                              <TableCell onClick={(e) => e.stopPropagation()}>
+                              <TableCell className={pad} onClick={(e) => e.stopPropagation()}>
                                 <Checkbox
                                   disabled={!selectable}
                                   checked={selectedIds.includes(c.expense_case_id)}
                                   onCheckedChange={() => toggleSelect(c.expense_case_id)}
                                 />
                               </TableCell>
-                              <TableCell className='tabular-nums font-medium'>
+                              <TableCell className={`tabular-nums font-medium ${pad}`}>
                                 {c.case_code}
                               </TableCell>
-                              <TableCell>{c.purpose}</TableCell>
-                              <TableCell>
+                              <TableCell className={pad}>{c.purpose}</TableCell>
+                              <TableCell className={pad}>
                                 <Badge variant='secondary'>{c.category_code}</Badge>
                               </TableCell>
-                              <TableCell className='tabular-nums'>
+                              <TableCell className={`tabular-nums ${pad}`}>
                                 T{c.required_approval_tier}
                               </TableCell>
-                              <TableCell>
+                              <TableCell className={pad}>
                                 <Badge variant='outline'>{c.processing_status}</Badge>
                               </TableCell>
                             </TableRow>
@@ -356,6 +436,18 @@ export function FinancePortal() {
                       )}
                     </TableBody>
                   </Table>
+                  {nextCursor && (
+                    <div className='mt-3 flex justify-center'>
+                      <Button
+                        variant='outline'
+                        size='sm'
+                        disabled={loadingMore}
+                        onClick={() => void handleLoadMore()}
+                      >
+                        {loadingMore ? 'Loading...' : 'Load More Cases'}
+                      </Button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

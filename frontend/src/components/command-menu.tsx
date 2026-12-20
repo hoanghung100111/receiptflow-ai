@@ -1,6 +1,8 @@
 import React from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRight, ChevronRight, Laptop, Moon, Sun } from 'lucide-react'
+import { ArrowRight, ChevronRight, Download, Laptop, Moon, Play, Sun } from 'lucide-react'
+import { toast } from 'sonner'
+import { receiptFlowApi } from '@/lib/receiptflow-api'
 import { useSearch } from '@/context/search-provider'
 import { useTheme } from '@/context/theme-provider'
 import {
@@ -70,6 +72,43 @@ export function CommandMenu() {
               })}
             </CommandGroup>
           ))}
+          <CommandSeparator />
+          <CommandGroup heading='Quick Actions'>
+            <CommandItem
+              onSelect={() =>
+                runCommand(() => {
+                  void receiptFlowApi
+                    .downloadMisaCsv()
+                    .then(() => toast.success('Exported MISA AMIS CSV'))
+                    .catch((err: unknown) =>
+                      toast.error(err instanceof Error ? err.message : 'Export failed')
+                    )
+                })
+              }
+            >
+              <Download className='size-4' />
+              <span>Export MISA AMIS Accounting CSV</span>
+            </CommandItem>
+            <CommandItem
+              onSelect={() =>
+                runCommand(() => {
+                  void receiptFlowApi
+                    .drainWorkers()
+                    .then((r) =>
+                      toast.success(
+                        `Workers drained (extracted=${String(r.extracted)}, outbox=${r.outbox_dispatched})`
+                      )
+                    )
+                    .catch((err: unknown) =>
+                      toast.error(err instanceof Error ? err.message : 'Drain failed')
+                    )
+                })
+              }
+            >
+              <Play className='size-4' />
+              <span>Drain Extraction &amp; Outbox Workers</span>
+            </CommandItem>
+          </CommandGroup>
           <CommandSeparator />
           <CommandGroup heading='Theme'>
             <CommandItem onSelect={() => runCommand(() => setTheme('light'))}>
