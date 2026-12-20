@@ -42,11 +42,11 @@ def hamming_distance_64(hash_a: str | int, hash_b: str | int) -> int:
 
 
 def split_dhash_16bit_chunks(dhash_hex: str | int) -> tuple[int, int, int, int]:
-    """Split 64-bit dHash into four signed 16-bit integers matching Postgres SMALLINT."""
+    """Split 64-bit dHash into four unsigned 16-bit integers [0, 65535] for Postgres MIH."""
     val = parse_dhash_64(dhash_hex)
-    chunks: list[int] = []
-    for shift in (48, 32, 16, 0):
-        unsigned_16 = (val >> shift) & 0xFFFF
-        signed_16 = unsigned_16 - 0x10000 if unsigned_16 >= 0x8000 else unsigned_16
-        chunks.append(signed_16)
-    return chunks[0], chunks[1], chunks[2], chunks[3]
+    return (
+        (val >> 48) & 0xFFFF,
+        (val >> 32) & 0xFFFF,
+        (val >> 16) & 0xFFFF,
+        val & 0xFFFF,
+    )

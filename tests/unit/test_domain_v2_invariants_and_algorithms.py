@@ -76,7 +76,7 @@ def test_rfc9562_uuid7_is_time_ordered_and_mih_chunks_preserve_pigeonhole_proper
     chunks_a = split_dhash_16bit_chunks(hash_a)
     chunks_b = split_dhash_16bit_chunks(hash_b)
     assert len(chunks_a) == 4
-    assert all(-32768 <= c <= 32767 for c in chunks_a)
+    assert all(0 <= c <= 65535 for c in chunks_a)
     assert any(ca == cb for ca, cb in zip(chunks_a, chunks_b, strict=True))
 
 
