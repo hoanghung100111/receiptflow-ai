@@ -1,0 +1,29 @@
+{
+    email {$ACME_EMAIL:ops@receiptflow.example.com}
+}
+
+{$PUBLIC_DOMAIN::80} {
+    encode zstd gzip
+
+    request_body {
+        max_size 10MB
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    # Block public scraping of internal Prometheus metrics
+    @internal_metrics path /metrics /ops/diagnostics
+    respond @internal_metrics 403
+
+    reverse_proxy api:8000 {
+        health_uri /health/live
+        health_interval 15s
+        health_timeout 3s
+    }
+}

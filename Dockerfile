@@ -15,7 +15,10 @@ RUN uv sync --frozen --no-dev
 
 FROM python:3.12-slim AS runtime
 
-RUN groupadd --gid 10001 appgroup \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libvips42 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 appgroup \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin appuser
 
 WORKDIR /app
@@ -23,6 +26,7 @@ WORKDIR /app
 COPY --from=builder --chown=appuser:appgroup /app/.venv /app/.venv
 COPY --chown=appuser:appgroup src/ src/
 COPY --chown=appuser:appgroup configs/ configs/
+COPY --chown=appuser:appgroup migrations/ migrations/
 COPY --chown=appuser:appgroup prompts/ prompts/
 COPY --chown=appuser:appgroup data/manifests/ data/manifests/
 COPY --chown=appuser:appgroup web/ web/
@@ -35,6 +39,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     APP_ENV=production \
     SERVICE_ROLE=unified \
+    HOST=0.0.0.0 \
     PORT=8000
 
 USER appuser
@@ -42,6 +47,7 @@ USER appuser
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import os, sys, urllib.request; role=os.environ.get('SERVICE_ROLE','unified'); sys.exit(0) if role=='worker' else urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8000\")}/health', timeout=3)"
+    CMD ["receiptflow", "healthcheck"]
 
-CMD ["sh", "-c", "receiptflow serve --role ${SERVICE_ROLE:-unified} --host 0.0.0.0 --port ${PORT:-8000}"]
+ENTRYPOINT ["receiptflow"]
+CMD ["serve"]
