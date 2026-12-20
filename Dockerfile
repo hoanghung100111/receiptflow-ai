@@ -1,3 +1,11 @@
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.12-slim AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.3 /uv /uvx /bin/
@@ -30,6 +38,7 @@ COPY --chown=appuser:appgroup migrations/ migrations/
 COPY --chown=appuser:appgroup prompts/ prompts/
 COPY --chown=appuser:appgroup data/manifests/ data/manifests/
 COPY --chown=appuser:appgroup web/ web/
+COPY --from=frontend-builder --chown=appuser:appgroup /frontend/dist frontend/dist
 
 RUN mkdir -p /app/storage/receipts /app/data \
     && chown -R appuser:appgroup /app/storage /app/data
