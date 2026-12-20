@@ -25,6 +25,10 @@ from receiptflow.adapters.outbound.persistence.async_memory_repository import (
 from receiptflow.adapters.outbound.persistence.async_postgres_repository import (
     AsyncPostgresPersistenceAdapter,
 )
+from receiptflow.adapters.outbound.persistence.ledger_poster import (
+    AsyncInMemoryLedgerPosterAdapter,
+    AsyncPostgresLedgerPosterAdapter,
+)
 from receiptflow.adapters.outbound.persistence.memory_master_data_repository import (
     AsyncInMemoryMasterDataAdapter,
 )
@@ -43,6 +47,10 @@ from receiptflow.adapters.outbound.storage.local_receipt_storage import (
 )
 from receiptflow.adapters.outbound.storage.s3_sigv4_storage import S3SigV4Presigner
 from receiptflow.adapters.security.oidc_authenticator import OidcCompositeAuthenticatorAdapter
+from receiptflow.adapters.security.postgres_rate_limiter import PostgresUnloggedRateLimiterAdapter
+from receiptflow.adapters.security.sliding_window_rate_limiter import (
+    SlidingWindowRateLimiterAdapter,
+)
 from receiptflow.adapters.security.token_authenticator import TokenHmacAuthenticatorAdapter
 from receiptflow.config.settings import AppSettings
 from receiptflow.domain.policy_engine import ExpensePolicyConfig, ExpensePolicyEngine
@@ -50,7 +58,9 @@ from receiptflow.domain.spatial_layout import SpatialLayoutBuilder
 from receiptflow.domain.value_objects import NormalizationLexicon
 from receiptflow.ports.ai_extraction import ExtractionPipelinePort
 from receiptflow.ports.automation import AsyncSyncSinkPort
+from receiptflow.ports.ledger import AsyncLedgerPosterPort
 from receiptflow.ports.master_data import AsyncMasterDataRepositoryPort
+from receiptflow.ports.security import RateLimiterPort
 
 
 def build_lexicon(settings: AppSettings) -> NormalizationLexicon:
@@ -134,6 +144,15 @@ def build_master_data_repo(
     if isinstance(persistence, AsyncPostgresPersistenceAdapter):
         return AsyncPostgresMasterDataAdapter(persistence)
     return AsyncInMemoryMasterDataAdapter()
+
+
+def build_ledger_poster(
+    persistence: AsyncInMemoryPersistenceAdapter | AsyncPostgresPersistenceAdapter,
+) -> AsyncLedgerPosterPort:
+    """Construct Double-Entry Zero-Sum Ledger poster for active persistence backend."""
+    if isinstance(persistence, AsyncPostgresPersistenceAdapter):
+        return AsyncPostgresLedgerPosterAdapter(persistence)
+    return AsyncInMemoryLedgerPosterAdapter()
 
 
 def build_sync_sink(settings: AppSettings) -> AsyncSyncSinkPort:
@@ -236,6 +255,20 @@ def build_policy_engine(settings: AppSettings) -> ExpensePolicyEngine:
                 str(settings.worker.prespend_budget_tolerance_ratio)
             ),
         )
+    )
+
+
+def build_rate_limiter(settings: AppSettings) -> RateLimiterPort:
+    """Select PostgreSQL UNLOGGED rate limiter in postgres mode or sliding-window in memory."""
+    if settings.database.backend == "postgres" and settings.database.database_url:
+        return PostgresUnloggedRateLimiterAdapter(
+            dsn=settings.database.database_url,
+            enabled=settings.security.rate_limit_enabled,
+            window_seconds=settings.security.rate_limit_window_seconds,
+        )
+    return SlidingWindowRateLimiterAdapter(
+        enabled=settings.security.rate_limit_enabled,
+        window_seconds=settings.security.rate_limit_window_seconds,
     )
 
 

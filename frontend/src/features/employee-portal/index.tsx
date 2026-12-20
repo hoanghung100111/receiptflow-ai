@@ -227,6 +227,7 @@ export function EmployeePortal() {
                     type='file'
                     className='hidden'
                     accept='image/*,.pdf,.xml'
+                    capture='environment'
                     onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                   />
                   {previewUrl && (

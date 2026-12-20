@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import os
 import signal
 import sys
 import time
@@ -23,6 +24,7 @@ from receiptflow.config.loader import SettingsLoader
 from receiptflow.operations import (
     BenchmarkPipelineChoice,
     run_dataops_audit,
+    run_email_ingestion,
     run_golden_mlops_gate,
     run_live_benchmark,
     run_sroie_import,
@@ -84,6 +86,11 @@ def _build_parser() -> argparse.ArgumentParser:
     bench_cmd.add_argument("--split", choices=["dev", "val", "test", "workflow"], default="val")
     bench_cmd.add_argument("--manifest", type=Path, default=None)
     bench_cmd.add_argument("--unlock-final-test", action="store_true")
+
+    email_cmd = sub.add_parser(
+        "ingest-emails", help="Poll AP vendor invoice IMAP inbox and submit ExpenseCases"
+    )
+    email_cmd.add_argument("--limit", type=int, default=20)
     return parser
 
 
@@ -212,6 +219,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "worker":
         container = build_application_container(settings, role="worker")
         return asyncio.run(_run_async_workers(container, str(args.mode), bool(args.once)))
+
+    if args.command == "ingest-emails":
+        host = os.environ.get("IMAP_HOST", "").strip()
+        user = os.environ.get("IMAP_USERNAME", "").strip()
+        pwd = os.environ.get("IMAP_PASSWORD", "").strip()
+        if not host or not user or not pwd:
+            sys.stderr.write("IMAP_HOST, IMAP_USERNAME, and IMAP_PASSWORD are required\n")
+            return 2
+        report = run_email_ingestion(
+            settings,
+            host=host,
+            username=user,
+            password=pwd,
+            port=int(os.environ.get("IMAP_PORT", "993")),
+            mailbox=os.environ.get("IMAP_MAILBOX", "INBOX"),
+            limit=int(args.limit),
+        )
+        sys.stdout.write(json.dumps(report, indent=2) + "\n")
+        return 0
 
     role = args.role or settings.app.service_role
     if role in ("worker", "worker-extraction", "worker-outbox"):
