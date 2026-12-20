@@ -1,0 +1,1 @@
+"""Outbound accounting sink adapters."""
