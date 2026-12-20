@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 
 export type PortalId = 'employee' | 'finance' | 'admin'
@@ -123,6 +124,34 @@ export interface AdminJobDto {
   created_at: string
 }
 
+export interface AuditEventDto {
+  audit_event_id: string
+  action_name: string
+  actor_user_id: string | null
+  actor_role: string
+  metadata: Record<string, unknown>
+  occurred_at: string
+}
+
+export interface DbaHealthDto {
+  backend: string
+  xid_age: number
+  wraparound_pct: number
+  tables: Array<{
+    table_name: string
+    n_live_tup: number
+    n_dead_tup: number
+    dead_tuple_pct: number | null
+    n_tup_hot_upd: number
+  }>
+  indexes: Array<{
+    table_name: string
+    index_name: string
+    idx_scan: number
+    index_size: string
+  }>
+}
+
 export interface AdminOutboxDto {
   outbox_event_id: string
   event_type: string
@@ -191,6 +220,18 @@ export const receiptFlowApi = {
   },
   submitCase: (formData: FormData) =>
     rfFetch<CaseSnapshot>('/v1/cases', { method: 'POST', body: formData }),
+  resubmitVersion: (caseId: string, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return rfFetch<CaseSnapshot>(`/v1/cases/${encodeURIComponent(caseId)}/versions`, {
+      method: 'POST',
+      body: fd,
+    })
+  },
+  withdrawCase: (caseId: string) =>
+    rfFetch<CaseSnapshot>(`/v1/cases/${encodeURIComponent(caseId)}/withdraw`, { method: 'POST' }),
+  getCaseAudit: (caseId: string) =>
+    rfFetch<{ items: AuditEventDto[] }>(`/v1/cases/${encodeURIComponent(caseId)}/audit`),
   listReports: () => rfFetch<{ items: ExpenseReportDto[] }>('/v1/reports'),
   createReport: (title: string, advanceAmountVnd = 0) =>
     rfFetch<ExpenseReportDto>('/v1/reports', {
@@ -208,10 +249,61 @@ export const receiptFlowApi = {
     }),
   getSpendSummary: () => rfFetch<SpendSummaryDto>('/v1/analytics/spend-summary'),
   getAdminOverview: () => rfFetch<AdminOverviewDto>('/v1/admin/overview'),
+  getDbaHealth: () => rfFetch<DbaHealthDto>('/v1/admin/dba-health'),
   listAdminJobs: () => rfFetch<{ items: AdminJobDto[] }>('/v1/admin/jobs?limit=30'),
   listAdminOutbox: () => rfFetch<{ items: AdminOutboxDto[] }>('/v1/admin/outbox?limit=30'),
   drainWorkers: () =>
     rfFetch<{ extracted: boolean; outbox_dispatched: number }>('/v1/admin/workers/drain', {
       method: 'POST',
     }),
+}
+
+export function useLivePortalEvents(onSummary: () => void): boolean {
+  const token = useReceiptFlowSession((s) => s.token)
+  const [connected, setConnected] = useState(false)
+
+  useEffect(() => {
+    if (!token) return
+    const es = new EventSource(`/v1/events/stream?token=${encodeURIComponent(token)}`)
+    es.onopen = () => setConnected(true)
+    es.onerror = () => setConnected(false)
+    es.addEventListener('summary', () => {
+      onSummary()
+    })
+    return () => {
+      setConnected(false)
+      es.close()
+    }
+  }, [token, onSummary])
+
+  return connected
+}
+
+export function exportCasesToCsv(cases: ExpenseCaseSummary[], filename = 'receiptflow_cases.csv') {
+  const headers = [
+    'Case Code',
+    'Purpose',
+    'Category',
+    'Tier',
+    'Processing Status',
+    'Sync Status',
+    'Updated At',
+  ]
+  const rows = cases.map((c) => [
+    c.case_code,
+    `"${(c.purpose || '').replace(/"/g, '""')}"`,
+    c.category_code,
+    `T${c.required_approval_tier}`,
+    c.processing_status,
+    c.sync_status,
+    c.updated_at,
+  ])
+  const csv = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
 }

@@ -95,6 +95,18 @@ def test_three_portal_rbac_analytics_and_admin_control_plane(tmp_path: Path) -> 
         assert len(client.get("/v1/admin/jobs", headers=adm_h).json()["items"]) == 1
         assert len(client.get("/v1/admin/outbox", headers=adm_h).json()["items"]) == 1
 
+        audit_res = client.get(f"/v1/cases/{case_id}/audit", headers=rev_h)
+        assert audit_res.status_code == 200
+        assert len(audit_res.json()["items"]) >= 2
+
+        dba_res = client.get("/v1/admin/dba-health", headers=adm_h)
+        assert dba_res.status_code == 200
+        assert dba_res.json()["backend"] == "memory"
+
+        sse_res = client.get("/v1/events/stream?token=dev-admin-token&once=true")
+        assert sse_res.status_code == 200
+        assert "event: summary" in sse_res.text
+
         root_html = client.get("/")
         assert root_html.status_code == 200
         assert "html" in root_html.headers.get("content-type", "")
