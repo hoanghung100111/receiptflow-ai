@@ -1,16 +1,19 @@
 """Role-gated FastAPI router powering Auth Me, Finance Analytics, System Admin Console."""
 
-from collections.abc import Awaitable, Callable
+import asyncio
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Header, Query, Request
+from fastapi.responses import StreamingResponse
 
 from receiptflow.adapters.outbound.observability.otel_prometheus_telemetry import (
     OtelPrometheusTelemetryAdapter,
 )
 from receiptflow.domain.enums import UserRole
-from receiptflow.domain.exceptions import AuthorizationError
+from receiptflow.domain.exceptions import AuthorizationError, ResourceNotFoundError
 from receiptflow.domain.incident_diagnostician import IncidentDiagnostician, SloPolicy
 from receiptflow.ports.async_repositories import (
     AsyncCaseRepositoryPort,
@@ -161,5 +164,103 @@ def build_admin_router(
             return {"extracted": False, "outbox_dispatched": 0}
         extracted, outbox_sent = await drain_workers(f"admin-{actor.user_id[:8]}")
         return {"extracted": extracted, "outbox_dispatched": outbox_sent}
+
+    @router.get("/cases/{expense_case_id}/audit")
+    async def list_case_audit_trail(
+        expense_case_id: str,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        actor = authenticator.authenticate_bearer(authorization)
+        snap = await repo.get_case_snapshot(expense_case_id)
+        if snap is None:
+            raise ResourceNotFoundError(f"ExpenseCase '{expense_case_id}' not found")
+        if actor.role == UserRole.SUBMITTER and snap.case.submitter_user_id != actor.user_id:
+            raise AuthorizationError("Submitter cannot view audit trail of another employee's case")
+        events = await repo.list_audit_events(expense_case_id)
+        return {
+            "items": [
+                {
+                    "audit_event_id": ev.audit_event_id,
+                    "action_name": ev.action_name,
+                    "actor_user_id": ev.actor_user_id,
+                    "actor_role": ev.actor_role,
+                    "metadata": ev.metadata,
+                    "occurred_at": ev.occurred_at,
+                }
+                for ev in events
+            ]
+        }
+
+    @router.get("/admin/dba-health")
+    async def get_dba_health(
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> dict[str, Any]:
+        actor = authenticator.authenticate_bearer(authorization)
+        if actor.role != UserRole.ADMIN:
+            raise AuthorizationError("DBA health metrics require ADMIN role")
+        pool = getattr(repo, "_read_pool", None) or getattr(repo, "_pool", None)
+        if pool is None:
+            return {
+                "backend": "memory",
+                "xid_age": 0,
+                "wraparound_pct": 0.0,
+                "tables": [],
+                "indexes": [],
+            }
+        async with pool.connection() as conn, conn.cursor() as cur:
+            xid = await (
+                await cur.execute("SELECT xid_age, wraparound_pct FROM v_dba_xid_wraparound_risk")
+            ).fetchone()
+            tables = await (
+                await cur.execute(
+                    "SELECT table_name, n_live_tup, n_dead_tup, dead_tuple_pct, n_tup_hot_upd "
+                    "FROM v_dba_table_bloat_and_vacuum LIMIT 10"
+                )
+            ).fetchall()
+            indexes = await (
+                await cur.execute(
+                    "SELECT table_name, index_name, idx_scan, index_size "
+                    "FROM v_dba_index_usage LIMIT 10"
+                )
+            ).fetchall()
+        return {
+            "backend": "postgres",
+            "xid_age": int(xid["xid_age"]) if xid else 0,
+            "wraparound_pct": float(xid["wraparound_pct"]) if xid else 0.0,
+            "tables": [dict(r) for r in tables],
+            "indexes": [dict(r) for r in indexes],
+        }
+
+    @router.get("/events/stream")
+    async def stream_portal_events(
+        request: Request,
+        token: Annotated[str | None, Query()] = None,
+        once: Annotated[bool, Query()] = False,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> StreamingResponse:
+        auth_header = authorization or (f"Bearer {token}" if token else None)
+        authenticator.authenticate_bearer(auth_header)
+
+        async def _event_gen() -> AsyncIterator[str]:
+            last_sig = ""
+            while True:
+                if await request.is_disconnected():
+                    break
+                summary = await repo.get_spend_summary()
+                sig = json.dumps(summary, sort_keys=True)
+                if sig != last_sig:
+                    last_sig = sig
+                    yield f"event: summary\ndata: {sig}\n\n"
+                else:
+                    yield ": keepalive\n\n"
+                if once:
+                    break
+                await asyncio.sleep(3.0)
+
+        return StreamingResponse(
+            _event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     return router

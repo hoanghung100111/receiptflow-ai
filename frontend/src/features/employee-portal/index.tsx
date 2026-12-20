@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import { FileUp, FolderPlus, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { FileUp, FolderPlus, Radio, RefreshCw, Search as SearchIcon, UploadCloud } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   type ExpenseCaseSummary,
   type ExpenseReportDto,
   receiptFlowApi,
+  useLivePortalEvents,
   useReceiptFlowSession,
 } from '@/lib/receiptflow-api'
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { PortalSessionSwitcher } from '@/components/layout/portal-session-switcher'
@@ -47,16 +49,28 @@ function statusBadgeVariant(status: string): 'default' | 'secondary' | 'destruct
   return 'secondary'
 }
 
+function lifecycleStep(status: string): number {
+  if (status === 'SUBMITTED') return 1
+  if (status === 'EXTRACTING') return 2
+  if (status === 'READY_FOR_REVIEW' || status === 'CHANGES_REQUESTED') return 3
+  if (status === 'APPROVED') return 4
+  return 1
+}
+
 export function EmployeePortal() {
   const token = useReceiptFlowSession((s) => s.token)
   const [cases, setCases] = useState<ExpenseCaseSummary[]>([])
   const [reports, setReports] = useState<ExpenseReportDto[]>([])
   const [file, setFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [purpose, setPurpose] = useState('')
   const [category, setCategory] = useState('GENERAL')
   const [reportId, setReportId] = useState('none')
   const [description, setDescription] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('ALL')
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
@@ -72,14 +86,39 @@ export function EmployeePortal() {
     }
   }, [])
 
+  const liveConnected = useLivePortalEvents(loadData)
+
   useEffect(() => {
     void loadData()
   }, [token, loadData])
 
+  useEffect(() => {
+    if (!file || !file.type.startsWith('image/')) {
+      setPreviewUrl(null)
+      return
+    }
+    const url = URL.createObjectURL(file)
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
+  const filteredCases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return cases.filter((c) => {
+      if (statusFilter !== 'ALL' && c.processing_status !== statusFilter) return false
+      if (!q) return true
+      return (
+        c.case_code.toLowerCase().includes(q) ||
+        c.purpose.toLowerCase().includes(q) ||
+        c.category_code.toLowerCase().includes(q)
+      )
+    })
+  }, [cases, searchQuery, statusFilter])
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!file) {
-      toast.error('Please select a receipt image, PDF, or GDT XML file')
+      toast.error('Please drop or select a receipt image, PDF, or GDT XML file')
       return
     }
     setSubmitting(true)
@@ -120,6 +159,10 @@ export function EmployeePortal() {
       <Header fixed>
         <Search />
         <div className='ms-auto flex items-center space-x-3'>
+          <Badge variant={liveConnected ? 'secondary' : 'outline'} className='gap-1 text-xs'>
+            <Radio className={`h-3 w-3 ${liveConnected ? 'text-emerald-600' : 'text-muted-foreground'}`} />
+            {liveConnected ? 'Live SSE' : 'Polling'}
+          </Badge>
           <PortalSessionSwitcher />
           <ThemeSwitch />
         </div>
@@ -130,7 +173,8 @@ export function EmployeePortal() {
           <div>
             <h1 className='text-2xl font-semibold tracking-tight'>Employee Portal</h1>
             <p className='text-sm text-muted-foreground'>
-              Submit receipts (JPEG, PNG, HEIC, PDF, GDT XML) and track reimbursement status.
+              Drag &amp; drop receipts (JPEG, PNG, HEIC, PDF, GDT XML), track live AI progress, or
+              resubmit requested changes.
             </p>
           </div>
           <div className='flex items-center gap-2'>
@@ -150,22 +194,50 @@ export function EmployeePortal() {
             <CardHeader>
               <CardTitle>Submit Expense Receipt</CardTitle>
               <CardDescription>
-                Fast-Path GDT XML &amp; QR parsed deterministically in &lt;20ms; photos routed to
-                Cloud OCR/VLM.
+                Fast-Path GDT XML &amp; QR parsed in &lt;20ms; photos routed to Cloud OCR/VLM.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={(e) => void handleSubmit(e)} className='space-y-4'>
-                <div className='space-y-1.5'>
-                  <Label htmlFor='emp-file'>Receipt File</Label>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setDragging(true)
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setDragging(false)
+                    const dropped = e.dataTransfer.files?.[0]
+                    if (dropped) setFile(dropped)
+                  }}
+                  className={`rounded-md border-2 border-dashed p-4 text-center transition-colors ${
+                    dragging ? 'border-foreground bg-muted' : 'border-border bg-muted/40'
+                  }`}
+                >
+                  <UploadCloud className='mx-auto h-7 w-7 text-muted-foreground' />
+                  <Label
+                    htmlFor='emp-file'
+                    className='mt-2 block cursor-pointer text-sm font-medium underline-offset-4 hover:underline'
+                  >
+                    {file ? file.name : 'Drop receipt here or click to browse'}
+                  </Label>
                   <Input
                     id='emp-file'
                     type='file'
+                    className='hidden'
                     accept='image/*,.pdf,.xml'
                     onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                    required
                   />
+                  {previewUrl && (
+                    <img
+                      src={previewUrl}
+                      alt='Selected preview'
+                      className='mx-auto mt-3 max-h-36 rounded border object-contain'
+                    />
+                  )}
                 </div>
+
                 <div className='space-y-1.5'>
                   <Label htmlFor='emp-purpose'>Business Purpose</Label>
                   <Input
@@ -227,9 +299,32 @@ export function EmployeePortal() {
           </Card>
 
           <Card className='lg:col-span-7'>
-            <CardHeader>
-              <CardTitle>My Submitted Expense Cases ({cases.length})</CardTitle>
-              <CardDescription>Click any row to inspect receipt media and OCR output.</CardDescription>
+            <CardHeader className='space-y-3'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <CardTitle>My Submitted Expense Cases ({filteredCases.length})</CardTitle>
+                  <CardDescription>
+                    Click any row to inspect OCR overlay, Audit Trail, Resubmit v2, or Withdraw.
+                  </CardDescription>
+                </div>
+                <div className='relative w-56'>
+                  <SearchIcon className='absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground' />
+                  <Input
+                    className='h-8 pl-8 text-xs'
+                    placeholder='Search code or purpose...'
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+              </div>
+              <Tabs value={statusFilter} onValueChange={setStatusFilter}>
+                <TabsList>
+                  <TabsTrigger value='ALL'>All</TabsTrigger>
+                  <TabsTrigger value='READY_FOR_REVIEW'>In Review</TabsTrigger>
+                  <TabsTrigger value='CHANGES_REQUESTED'>Changes</TabsTrigger>
+                  <TabsTrigger value='APPROVED'>Approved</TabsTrigger>
+                </TabsList>
+              </Tabs>
             </CardHeader>
             <CardContent>
               <Table>
@@ -237,40 +332,57 @@ export function EmployeePortal() {
                   <TableRow>
                     <TableHead>Case Code</TableHead>
                     <TableHead>Purpose</TableHead>
-                    <TableHead>Category</TableHead>
+                    <TableHead>Progress</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Sync</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {cases.length === 0 ? (
+                  {filteredCases.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className='text-center text-muted-foreground'>
-                        No expense cases submitted yet.
+                        No matching expense cases.
                       </TableCell>
                     </TableRow>
                   ) : (
-                    cases.map((c) => (
-                      <TableRow
-                        key={c.expense_case_id}
-                        className='cursor-pointer'
-                        onClick={() => setSelectedCaseId(c.expense_case_id)}
-                      >
-                        <TableCell className='tabular-nums font-medium'>{c.case_code}</TableCell>
-                        <TableCell>{c.purpose}</TableCell>
-                        <TableCell>
-                          <Badge variant='secondary'>{c.category_code}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={statusBadgeVariant(c.processing_status)}>
-                            {c.processing_status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={statusBadgeVariant(c.sync_status)}>{c.sync_status}</Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    filteredCases.map((c) => {
+                      const step = lifecycleStep(c.processing_status)
+                      return (
+                        <TableRow
+                          key={c.expense_case_id}
+                          className='cursor-pointer'
+                          onClick={() => setSelectedCaseId(c.expense_case_id)}
+                        >
+                          <TableCell className='tabular-nums font-medium'>{c.case_code}</TableCell>
+                          <TableCell>
+                            <div className='font-medium'>{c.purpose}</div>
+                            <span className='text-xs text-muted-foreground'>{c.category_code}</span>
+                          </TableCell>
+                          <TableCell>
+                            <div className='flex items-center gap-1'>
+                              {[1, 2, 3, 4].map((n) => (
+                                <span
+                                  key={n}
+                                  className={`h-1.5 w-4 rounded-full ${
+                                    n <= step ? 'bg-foreground' : 'bg-border'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={statusBadgeVariant(c.processing_status)}>
+                              {c.processing_status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={statusBadgeVariant(c.sync_status)}>
+                              {c.sync_status}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
                   )}
                 </TableBody>
               </Table>
