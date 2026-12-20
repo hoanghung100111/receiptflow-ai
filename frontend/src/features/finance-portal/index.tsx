@@ -45,6 +45,7 @@ import { PortalSessionSwitcher } from '@/components/layout/portal-session-switch
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { ReviewCaseSheet } from '@/features/shared/review-case-sheet'
+import { DepartmentBudgetsTab } from './department-budgets-tab'
 import { InlineCaseInspector } from './inline-case-inspector'
 import { VietQrPayoutDialog } from './vietqr-payout-dialog'
 
@@ -57,6 +58,7 @@ export function FinancePortal() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [compactRows, setCompactRows] = useState(false)
   const [focusedIdx, setFocusedIdx] = useState(0)
+  const [workspaceTab, setWorkspaceTab] = useState<'inbox' | 'budgets' | 'analytics'>('inbox')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [categoryFilter, setCategoryFilter] = useState('ALL')
   const [tierFilter, setTierFilter] = useState('ALL')
@@ -209,46 +211,57 @@ export function FinancePortal() {
       <Main>
         <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
           <div>
-            <h1 className='text-2xl font-semibold tracking-tight'>Finance &amp; Approval Portal</h1>
+            <h1 className='text-2xl font-semibold tracking-tight'>
+              Spend &amp; Approval Operations
+            </h1>
             <p className='text-sm text-muted-foreground'>
-              Unified Approval Inbox with Bulk Approve, CSV Export, OCR Grounding, and Category
-              Spend Analytics.
+              Real-time expense auditing, department budget guardrails, and accounting sync.
             </p>
           </div>
-          <div className='flex items-center gap-2'>
-            {selectedIds.length > 0 && (
-              <Button
-                size='sm'
-                className='btn-ramp-primary'
-                disabled={bulkApproving}
-                onClick={() => void handleBulkApprove()}
-              >
-                <CheckCheck className='mr-1.5 h-4 w-4' />
-                Approve Selected ({selectedIds.length})
-              </Button>
-            )}
+          <div className='flex flex-wrap items-center gap-2'>
             {hasAccess && <VietQrPayoutDialog />}
             <Button
               variant='outline'
               size='sm'
-              disabled={!hasAccess}
-              onClick={() => void receiptFlowApi.downloadMisaCsv().catch((e: unknown) => toast.error(String(e)))}
-            >
-              <Download className='mr-1.5 h-4 w-4' />
-              Export MISA CSV
-            </Button>
-            <Button
-              variant='outline'
-              size='sm'
+              className='shadow-2xs'
               disabled={!hasAccess || filteredCases.length === 0}
               onClick={() => exportCasesToCsv(filteredCases)}
             >
-              <Download className='mr-1.5 h-4 w-4' />
+              <Download className='mr-1.5 h-3.5 w-3.5' />
               Export CSV
             </Button>
-            <Button variant='outline' size='sm' onClick={() => void loadData()} disabled={!hasAccess}>
-              <RefreshCw className='mr-1.5 h-4 w-4' />
-              Refresh
+            <Button
+              size='sm'
+              className='btn-ramp-charcoal'
+              disabled={!hasAccess}
+              onClick={() =>
+                void receiptFlowApi.downloadMisaCsv().catch((e: unknown) => toast.error(String(e)))
+              }
+            >
+              <Download className='mr-1.5 h-3.5 w-3.5' />
+              Sync MISA AMIS
+            </Button>
+            {selectedIds.length > 0 && (
+              <Button
+                size='sm'
+                className='btn-ramp-primary gap-1.5'
+                disabled={bulkApproving}
+                onClick={() => void handleBulkApprove()}
+              >
+                <CheckCheck className='h-3.5 w-3.5' />
+                <span>Approve {selectedIds.length} Selected</span>
+                <span className='rf-keycap'>A</span>
+              </Button>
+            )}
+            <Button
+              variant='ghost'
+              size='icon'
+              className='h-8 w-8'
+              title='Refresh'
+              onClick={() => void loadData()}
+              disabled={!hasAccess}
+            >
+              <RefreshCw className='h-4 w-4' />
             </Button>
           </div>
         </div>
@@ -264,7 +277,41 @@ export function FinancePortal() {
             </CardHeader>
           </Card>
         ) : (
-          <div className='space-y-6'>
+          <div className='space-y-5'>
+            <div className='flex items-center gap-6 border-b pb-2.5 text-sm'>
+              {(
+                [
+                  ['inbox', 'Approval Inbox', summary?.status_counts?.READY_FOR_REVIEW ?? 0],
+                  ['budgets', 'Department Budgets', null],
+                  ['analytics', 'Spend Analytics', null],
+                ] as const
+              ).map(([id, label, count]) => {
+                const active = workspaceTab === id
+                return (
+                  <button
+                    key={id}
+                    type='button'
+                    onClick={() => setWorkspaceTab(id)}
+                    className={`flex items-center gap-2 pb-1 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-b-2 border-foreground font-semibold text-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {count !== null && (
+                      <Badge
+                        variant={active ? 'default' : 'secondary'}
+                        className='h-4 px-1.5 text-[10px] tabular-nums'
+                      >
+                        {count}
+                      </Badge>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
             <KpiMetricStrip
               items={[
                 {
@@ -293,7 +340,33 @@ export function FinancePortal() {
               ]}
             />
 
-            <div className='grid grid-cols-1 gap-6 lg:grid-cols-12'>
+            {workspaceTab === 'budgets' ? (
+              <DepartmentBudgetsTab summary={summary} isAdmin={actor?.role === 'ADMIN'} />
+            ) : workspaceTab === 'analytics' ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Spend by Category</CardTitle>
+                  <CardDescription>Aggregated VND across active cases</CardDescription>
+                </CardHeader>
+                <CardContent className='h-72'>
+                  {chartData.length === 0 ? (
+                    <div className='flex h-full items-center justify-center text-sm text-muted-foreground'>
+                      Submit and process receipts to populate category analytics.
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width='100%' height='100%'>
+                      <BarChart data={chartData}>
+                        <XAxis dataKey='name' fontSize={12} />
+                        <YAxis fontSize={12} />
+                        <Tooltip />
+                        <Bar dataKey='amount' fill='#171615' radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <div className='grid grid-cols-1 gap-6 lg:grid-cols-12'>
               <Card className='lg:col-span-8'>
                 <CardHeader className='space-y-3'>
                   <div className='flex flex-row flex-wrap items-center justify-between gap-2'>
@@ -373,8 +446,7 @@ export function FinancePortal() {
                     <TableHeader>
                       <TableRow>
                         <TableHead className='w-8' />
-                        <TableHead>Case Code</TableHead>
-                        <TableHead>Purpose</TableHead>
+                        <TableHead>Expense &amp; Case Code</TableHead>
                         <TableHead>Category</TableHead>
                         <TableHead>Tier</TableHead>
                         <TableHead>Status</TableHead>
@@ -406,10 +478,25 @@ export function FinancePortal() {
                                   onCheckedChange={() => toggleSelect(c.expense_case_id)}
                                 />
                               </TableCell>
-                              <TableCell className={`tabular-nums font-medium ${pad}`}>
-                                {c.case_code}
+                              <TableCell className={pad}>
+                                <div className='flex items-center gap-2.5'>
+                                  <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold ${
+                                      isFocused
+                                        ? 'bg-foreground text-background'
+                                        : 'bg-muted text-foreground'
+                                    }`}
+                                  >
+                                    {(c.purpose || c.category_code).slice(0, 2).toUpperCase()}
+                                  </span>
+                                  <div className='min-w-0'>
+                                    <div className='truncate font-medium'>{c.purpose}</div>
+                                    <div className='text-[11px] text-muted-foreground tabular-nums'>
+                                      {c.case_code}
+                                    </div>
+                                  </div>
+                                </div>
                               </TableCell>
-                              <TableCell className={pad}>{c.purpose}</TableCell>
                               <TableCell className={pad}>
                                 <Badge variant='secondary'>{c.category_code}</Badge>
                               </TableCell>
@@ -448,29 +535,7 @@ export function FinancePortal() {
                 />
               </div>
             </div>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Spend by Category</CardTitle>
-                <CardDescription>Aggregated VND across active cases</CardDescription>
-              </CardHeader>
-              <CardContent className='h-60'>
-                {chartData.length === 0 ? (
-                  <div className='flex h-full items-center justify-center text-sm text-muted-foreground'>
-                    Submit and process receipts to populate category analytics.
-                  </div>
-                ) : (
-                  <ResponsiveContainer width='100%' height='100%'>
-                    <BarChart data={chartData}>
-                      <XAxis dataKey='name' fontSize={12} />
-                      <YAxis fontSize={12} />
-                      <Tooltip />
-                      <Bar dataKey='amount' fill='#1a1919' radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                )}
-              </CardContent>
-            </Card>
+            )}
           </div>
         )}
       </Main>
