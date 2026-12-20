@@ -116,7 +116,7 @@ services:
     profiles: ["n8n"]
     restart: always
     environment:
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY required when n8n profile enabled}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change-me-when-enabling-n8n-profile}
     volumes:
       - n8n_prod_data:/home/node/.n8n
 
